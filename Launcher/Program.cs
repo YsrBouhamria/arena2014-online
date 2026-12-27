@@ -321,7 +321,11 @@ internal sealed class MainForm : Form
     private readonly CardView[] picks = { new(), new(), new() };
     private readonly DeckList deck = new();
     private readonly RoundButton newRun = new() { Caption = "New run" }, auto = new() { Caption = "Auto-draft" }, retire = new() { Caption = "Retire run" },
-        back = new() { Caption = "Change connection" }, play = new() { Caption = "PLAY", Primary = true, Size = 18f }, copy = new() { Caption = "Copy my address" }, mac = new() { Caption = "Mac line" };
+        back = new() { Caption = "Change connection" }, play = new() { Caption = "PLAY", Primary = true, Size = 18f }, copy = new() { Caption = "Copy my address" }, mac = new() { Caption = "Mac line" },
+        lobbyCreate = new() { Caption = "Create lobby" }, lobbyJoin = new() { Caption = "Join" }, lobbyLeave = new() { Caption = "Leave lobby" };
+    private readonly Label lobbyStatus = new();
+    private readonly TextBox lobbyCode = new() { MaxLength = 5, CharacterCasing = CharacterCasing.Upper };
+    private readonly System.Windows.Forms.Timer lobbyTimer = new() { Interval = 4000 };
     private float draftProgress;
 
     public MainForm()
@@ -468,6 +472,20 @@ internal sealed class MainForm : Form
             if (MessageBox.Show(this, "End this run and lose its deck?", "Retire run", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 await DraftAsync("retire");
         };
+
+        // friendly lobby: two players who share a code are only matched with each other
+        Styled(lobbyStatus, 10f, Theme.Dim).SetBounds(32, 494, 420, 40);
+        lobbyCreate.SetBounds(460, 496, 130, 34);
+        Field(lobbyCode);
+        lobbyCode.SetBounds(600, 499, 70, 28);
+        lobbyJoin.SetBounds(678, 496, 72, 34);
+        lobbyLeave.SetBounds(460, 496, 130, 34);
+        lobbyCreate.Click += async (_, _) => await LobbyAsync("create");
+        lobbyJoin.Click += async (_, _) => { if (lobbyCode.Text.Trim().Length > 0) await LobbyAsync("join " + lobbyCode.Text.Trim()); };
+        lobbyLeave.Click += async (_, _) => await LobbyAsync("leave");
+        lobbyTimer.Tick += async (_, _) => { if (draftPage.Visible && lobbyLeave.Visible) await LobbyAsync(""); }; // see the friend arrive
+        lobbyTimer.Start();
+        draftPage.Controls.AddRange(new Control[] { lobbyStatus, lobbyCreate, lobbyCode, lobbyJoin, lobbyLeave });
 
         play.SetBounds(32, 548, 260, 68);
         play.Click += async (_, _) => await PlayAsync();
@@ -769,11 +787,27 @@ internal sealed class MainForm : Form
         return await reader.ReadToEndAsync();
     }
 
+    private async Task LobbyAsync(string command)
+    {
+        if (draftHost == null) return;
+        try { ShowLobby(await AskAsync(("lobby " + command).Trim())); }
+        catch (Exception e) when (e is SocketException or IOException) { }
+    }
+
+    private void ShowLobby(string text)
+    {
+        bool inLobby = text.StartsWith("lobby ");
+        lobbyStatus.Text = "Friendly lobby\n" + Regex.Replace(text, "^error: ", "");
+        lobbyCreate.Visible = lobbyCode.Visible = lobbyJoin.Visible = !inLobby;
+        lobbyLeave.Visible = inLobby;
+    }
+
     private async Task DraftAsync(string command)
     {
         if (draftHost == null) return;
         try
         {
+            await LobbyAsync("");
             string text = await AskAsync(command);
             string list = await AskAsync("deck");
             ShowDraft(text, list);

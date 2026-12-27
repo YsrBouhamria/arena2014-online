@@ -17,8 +17,8 @@ internal static class TestEnvironment
 
     private static string FindProjectRoot()
     {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (Directory.Exists(Path.Combine(dir.FullName, "Hearthstone main game"))) return dir.FullName;
-        throw new DirectoryNotFoundException("project root not found");
+        // local addition: the same lookup as the server (GameFolder), so the tests also run from a repo cloned into a game folder
+        string root = GameFolder.ProjectRoot();
+        return Directory.Exists(Path.Combine(root, "Server", "src")) ? root : throw new DirectoryNotFoundException("project root not found");
     }
 }

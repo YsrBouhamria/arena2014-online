@@ -24,7 +24,7 @@ internal sealed class Matchmaker(
     {
         if (header.MethodId != 1)
         {
-            lock (waitingGate) { if (waiting?.Session == session) waiting = null; } // local addition: left the queue
+            waiting.RemoveWhere(w => w.Session == session); // local addition: left the queue
             Log.Warn("matchmaking", $"method {header.MethodId} not implemented");
             await session.ReplyAsync(header, new NoData());
             return;
@@ -55,24 +55,25 @@ internal sealed class Matchmaker(
 
         // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
         // queue for the Arena are matched against each other; a player nobody joins within FriendWaitSeconds plays the AI.
+        // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit.
+        string lobby = ArenaLobbies.Shared.CodeOf(queued.Player?.Name);
+        if (lobby != null && ArenaLobbies.Shared.Members(lobby).Count < ArenaLobbies.Size) lobby = null; // alone in it: the open queue
         if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
-            (Program.TwoPlayers || Program.OnlinePlayers() >= 2))
+            (lobby != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
         {
             var me = new Waiting(session, requestId, queued, engine);
-            Waiting other;
-            lock (waitingGate)
-            {
-                other = waiting != null && waiting.Session != session ? waiting : null;
-                waiting = other == null ? me : null;
-            }
+            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open);
             if (other != null) { await StartTwoPlayersAsync(other, me); return; }
+            if (lobby != null)
+            {
+                Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits for the other player of lobby {lobby}");
+                return;
+            }
             Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
             _ = Task.Run(async () =>
             {
                 await Task.Delay(TimeSpan.FromSeconds(FriendWaitSeconds));
-                bool alone;
-                lock (waitingGate) { alone = waiting == me; if (alone) waiting = null; }
-                if (!alone) return;
+                if (!waiting.Remove(me)) return;
                 try { await StartAsync(me.Session, me.RequestId, me.Queued, me.Engine, null); }
                 catch (Exception e) { Log.Error("matchmaking", "starting the game against the AI failed: " + e); }
             });
@@ -83,8 +84,7 @@ internal sealed class Matchmaker(
 
     private const int FriendWaitSeconds = 30;
     private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine);
-    private readonly object waitingGate = new();
-    private Waiting waiting;
+    private readonly PairQueue<Waiting> waiting = new();
 
     // One player's game against the engine (or a replay): allocate it and tell the client where to connect.
     private async Task StartAsync(LobbySession session, RequestId requestId, QueueRequest queued, EngineSetup engine, RecordedMatch match)

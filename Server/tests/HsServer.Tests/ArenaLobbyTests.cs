@@ -1,0 +1,166 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using HsServer.Engine;
+using HsServer.Game;
+using HsServer.Protocol;
+using PegasusGame;
+using Xunit.Abstractions;
+
+namespace HsServer.Tests;
+
+/// <summary>Local addition: friendly lobbies, the waiting queue, and a whole two-player game played by two bot clients.</summary>
+public class ArenaLobbyTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void Lobby_holds_two_players_and_no_more()
+    {
+        var lobbies = new ArenaLobbies();
+        string code = lobbies.Create("Ann");
+        Assert.Equal(5, code.Length);
+        Assert.Contains("waiting for a friend", lobbies.Status("Ann"));
+        Assert.Null(lobbies.Join("Bob", code.ToLowerInvariant() + " "));   // codes are typed by people
+        Assert.Null(lobbies.Join("bob", code));                            // joining twice is fine, names ignore case
+        Assert.Equal(new[] { "Ann", "Bob" }, lobbies.Members(code).OrderBy(n => n));
+        Assert.Equal("that lobby is full", lobbies.Join("Cid", code));
+        Assert.Equal("no lobby has that code", lobbies.Join("Cid", "ZZZZZ"));
+        Assert.Contains("matched with each other", lobbies.Status("Bob"));
+
+        lobbies.Leave("Ann");
+        Assert.Null(lobbies.CodeOf("Ann"));
+        Assert.Null(lobbies.Join("Cid", code));                            // the free place can be taken
+        Assert.NotEqual(code, lobbies.Create("Cid"));                      // creating a lobby leaves the old one
+        Assert.Equal(new[] { "Bob" }, lobbies.Members(code));
+    }
+
+    [Fact]
+    public void Queue_pairs_only_within_the_same_key()
+    {
+        var queue = new PairQueue<string>();
+        Assert.Null(queue.Enqueue("", "open1", _ => true));
+        Assert.Null(queue.Enqueue("ABCDE", "ann", _ => true));             // a lobby player is not paired with the open queue
+        Assert.Equal("ann", queue.Enqueue("ABCDE", "bob", _ => true));
+        Assert.Null(queue.Enqueue("ABCDE", "cid", _ => true));             // the pair left the queue
+        Assert.Equal("open1", queue.Enqueue("", "open2", _ => true));
+
+        Assert.Null(queue.Enqueue("", "gone", _ => true));
+        Assert.Null(queue.Enqueue("", "next", w => w != "gone"));          // a disconnected waiter is dropped, not paired
+        Assert.True(queue.Remove("next"));
+        Assert.False(queue.Remove("next"));
+        queue.RemoveWhere(w => w == "cid");
+        Assert.Null(queue.Enqueue("ABCDE", "dan", _ => true));
+    }
+
+    [Theory]
+    [InlineData(false)] // both only end their turns: the game ends by fatigue
+    [InlineData(true)]  // both play cards and attack
+    public async Task Two_clients_play_a_game_to_the_end(bool active)
+    {
+        CardDb cards = CardDb.Load(CardDb.FindDefaultDir(TestEnvironment.ProjectRoot));
+        var setup = new EngineSetup
+        {
+            Cards = cards, Scenario = 260, Seed = 21, Rules = RulesEngine.Sabber, TurnTimer = false, Arena = true,
+            GameSetupBody = PegasusPackets.Serialize(new GameSetup { Board = 8, MaxFriendlyMinionsPerPlayer = 7 }),
+            Human = new PlayerSetup { HeroCardId = "HERO_01", Deck = Decks.BasicDeck(cards), AccountHi = 1, AccountLo = 2 },
+            Opponent = new PlayerSetup { HeroCardId = "HERO_08", Deck = Decks.BasicDeck(cards), AccountHi = 1, AccountLo = 3 },
+        };
+        var allocations = new GameAllocations();
+        var pvp = new PvpGame(setup);
+        GameAllocation a = allocations.Allocate(260, null), b = allocations.Allocate(260, null);
+        a.Pvp = b.Pvp = pvp;
+        a.Seat = 1; b.Seat = 2;
+        var won = new bool?[2];
+        pvp.Finished[0] = o => { won[0] = o.Won; return Task.CompletedTask; };
+        pvp.Finished[1] = o => { won[1] = o.Won; return Task.CompletedTask; };
+        int port = FreePort();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        Task server = new GameServer(allocations, new GameOptions(), port).RunAsync(cts.Token);
+
+        var results = await Task.WhenAll(Bot(a, 1, port, active, cts.Token), Bot(b, 2, port, active, cts.Token));
+        cts.Cancel();
+        try { await server; } catch (OperationCanceledException) { }
+
+        output.WriteLine($"seat 1: {results[0]}; seat 2: {results[1]}; won: {won[0]} / {won[1]}");
+        Assert.All(results, r => Assert.True(r.Over, "both clients must see the game end"));
+        Assert.All(results, r => Assert.True(r.Mulligan is 3 or 4, "3 cards for the first player, 4 for the second"));
+        Assert.Equal(7, results[0].Mulligan + results[1].Mulligan);
+        Assert.NotNull(won[0]);
+        Assert.NotNull(won[1]);
+        Assert.NotEqual(won[0], won[1]); // one winner, one loser
+    }
+
+    private sealed record BotResult(bool Over, int Mulligan, int Choices);
+
+    // A client that keeps its mulligan and, each time it is asked, either ends the turn or (active) takes the last playable option.
+    private static async Task<BotResult> Bot(GameAllocation game, int seat, int port, bool active, CancellationToken ct)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, port);
+        var s = tcp.GetStream();
+        await Write(s, new Handshake { GameHandle = game.GameHandle, Password = game.Password, ClientHandle = game.ClientHandle, Version = "test", Platform = new PegasusShared.Platform { Name = "test", UniqueDeviceIdentifier = "test" } });
+        Assert.IsType<GameSetup>(await Read(s, ct));
+        await Write(s, new GetGameState());
+
+        int mulligan = 0, choices = 0;
+        bool moved = true; // something happened since the last choice (otherwise it was refused)
+        bool over = false;
+        while (!over && choices < 4000)
+        {
+            IProtoBuf packet = await Read(s, ct);
+            if (packet is PowerHistory history)
+            {
+                moved = true;
+                over = history.List.Any(d => d.TagChange is { } t && t.Tag == (int)GAME_TAG.STATE && t.Value == (int)TAG_STATE.COMPLETE);
+            }
+            else if (packet is EntityChoices ec && ec.PlayerId == seat)
+            {
+                if (mulligan == 0) mulligan = ec.Entities.Count;
+                await Write(s, new ChooseEntities { Id = ec.Id, Entities = ec.Entities.Take(Math.Max(ec.CountMin, Math.Min(ec.CountMax, ec.Entities.Count))).ToList() });
+            }
+            else if (packet is AllOptions options)
+            {
+                choices++;
+                int index = 0, target = 0;
+                // options again with nothing in between means the last choice was refused: end the turn instead
+                if (active && moved)
+                {
+                    index = options.Options.FindLastIndex(o => o.Type_ == Option.Type.POWER && o.MainOption.PlayError == 0);
+                    if (index < 0) index = 0;
+                    else if (options.Options[index].MainOption.Targets.Count > 0) target = (options.Options[index].MainOption.Targets.LastOrDefault(t => t.PlayError == 0) ?? options.Options[index].MainOption.Targets.Last()).Id;
+                }
+                moved = false;
+                await Write(s, new ChooseOption { Id = options.Id, Index = index, Target = target, SubOption = -1, Position = 0 });
+            }
+        }
+        return new BotResult(over, mulligan, choices);
+    }
+
+    private static async Task Write(NetworkStream s, IProtoBuf message)
+    {
+        byte[] body = PegasusPackets.Serialize(message);
+        var frame = new byte[8 + body.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(frame, PegasusPackets.IdOf(message.GetType()));
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(4), body.Length);
+        body.CopyTo(frame, 8);
+        await s.WriteAsync(frame);
+    }
+
+    private static async Task<IProtoBuf> Read(NetworkStream s, CancellationToken ct)
+    {
+        var head = new byte[8];
+        await s.ReadExactlyAsync(head, ct);
+        int type = BinaryPrimitives.ReadInt32LittleEndian(head);
+        var body = new byte[BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(4))];
+        await s.ReadExactlyAsync(body, ct);
+        return PegasusPackets.Deserialize(PegasusPackets.TypeFor(type, "PegasusGame"), body);
+    }
+
+    private static int FreePort()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+}

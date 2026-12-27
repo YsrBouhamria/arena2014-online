@@ -25,6 +25,8 @@ internal sealed class LobbySession
     private readonly string id;
     /// <summary>The address this client is told to connect its game to (LobbyServer.GameHostFor).</summary>
     public string GameHost = Program.PublicHost;
+    /// <summary>The client is still connected.</summary>
+    public bool Open => socket.State == WebSocketState.Open;
     private PegasusShared.GameConnectionInfo Unfinished()
     {
         var game = context.Matchmaker.Unfinished(player);

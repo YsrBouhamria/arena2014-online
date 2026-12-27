@@ -167,12 +167,16 @@ exec "$HOME/Desktop/Arena 2014.command"
   .row{display:flex;gap:10px;margin:18px 0;flex-wrap:wrap}
   .row button{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer}
   .row button:hover{border-color:#f0c45c} [hidden]{display:none!important}
+  .row input{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px;font:inherit;width:90px;text-transform:uppercase}
+  #lobby{color:#a89c8c;margin:0}
   #deck{white-space:pre-wrap;background:#261f19;border-radius:14px;padding:14px 18px;columns:2;font-size:14px;margin:0}
 </style></head><body><main>
 <h1 id="head">Arena 2014</h1><p id="sub"></p>
 <div id="cards"></div>
 <div id="msg"></div>
 <div class="row"><button id="start">New run</button><button id="auto">Auto-draft the rest</button><button id="retire">Retire this run</button></div>
+<h3>Friendly lobby</h3><p id="lobby"></p>
+<div class="row"><button id="lcreate">Create lobby</button><input id="lcode" placeholder="CODE" maxlength="5" aria-label="Lobby code"><button id="ljoin">Join</button><button id="lleave">Leave lobby</button></div>
 <h3 id="deckTitle"></h3><div id="deck"></div>
 </main><script>
 const $ = id => document.getElementById(id);
@@ -233,7 +237,21 @@ function show(text, list) {
 $('start').onclick = () => go('start');
 $('auto').onclick = () => go('auto');
 $('retire').onclick = () => { if (confirm('Retire this run? The deck is deleted.')) go('retire'); };
-go('status');
+// friendly lobby: two players who share a code are only matched with each other
+async function lobby(cmd) {
+  try { showLobby(await ask('lobby' + (cmd ? ' ' + cmd : ''))); } catch (e) { }
+}
+function showLobby(text) {
+  const inLobby = /^lobby /.test(text);
+  $('lobby').textContent = text.replace(/^error: /, '');
+  $('lcreate').hidden = $('lcode').hidden = $('ljoin').hidden = inLobby;
+  $('lleave').hidden = !inLobby;
+}
+$('lcreate').onclick = () => lobby('create');
+$('ljoin').onclick = () => { if ($('lcode').value.trim()) lobby('join ' + $('lcode').value.trim()); };
+$('lleave').onclick = () => lobby('leave');
+setInterval(() => { if (!$('lleave').hidden) lobby(''); }, 4000); // see the friend arrive
+go('status'); lobby('');
 </script></body></html>
 """;
 }

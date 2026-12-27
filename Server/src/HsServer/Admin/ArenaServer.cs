@@ -13,7 +13,7 @@ namespace HsServer.Admin;
 internal sealed class ArenaServer(AdminCommands commands, int port)
 {
     public const int DefaultPort = 1123;
-    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire" };
+    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby" };
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -44,12 +44,31 @@ internal sealed class ArenaServer(AdminCommands commands, int port)
         string[] words = (command ?? "status").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (!AccountStore.ValidName(name)) return "error: that player name can't be used (letters, digits, - and _, up to 24)";
         if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
+        if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
         if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
         args.Add(name);
         string text = (await commands.RunAsync(args.ToArray())).Text;
         Log.Info("arena", $"{name}: {string.Join(' ', words)}");
         return text;
+    }
+
+    // lobby | lobby create | lobby join CODE | lobby leave (Game/ArenaLobbies.cs)
+    private static string Lobby(string name, string[] words)
+    {
+        var lobbies = Game.ArenaLobbies.Shared;
+        switch (words.Length > 1 ? words[1].ToLowerInvariant() : "status")
+        {
+            case "create": lobbies.Create(name); break;
+            case "join":
+                if (lobbies.Join(name, words.Length > 2 ? words[2] : "") is string problem) return "error: " + problem;
+                break;
+            case "leave": lobbies.Leave(name); break;
+            case "status": break;
+            default: return "error: unknown lobby command";
+        }
+        Log.Info("arena", $"{name}: {string.Join(' ', words)} -> {lobbies.Status(name)}");
+        return lobbies.Status(name);
     }
 
     private async Task ServeAsync(TcpClient client, CancellationToken ct)

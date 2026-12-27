@@ -1,4 +1,4 @@
-# Arena 2014 (1v1)
+# Arena 2014 (online)
 
 A fork of [OpenHS-Server](https://github.com/Renovice/OpenHS-Server) (AGPL-3.0, see LICENSE) that adds a 2014-style Arena
 for two friends. Everything marked "local addition" in the source is from this fork.
@@ -11,6 +11,16 @@ What it adds:
 - **Windows launcher** (`Launcher/`): host or join, draft with card pictures, start the game. Hosting works on a LAN,
   a VPN, or over the internet (public address, router ports via UPnP or forwarded by hand).
 - **Mac players** join with one Terminal line served by the host and draft in the browser (`Admin/DraftWeb.cs`, port 1124).
+
+- **Friendly lobbies** (`Game/ArenaLobbies.cs`): one player creates a lobby and shares its 5-character code; the two
+  players in a lobby are only matched with each other and wait for each other without a time limit. Players outside a
+  lobby use the open queue (first two to press Play; the computer after 30 seconds alone).
+
+Tests: `dotnet test Server/tests/HsServer.Tests --filter ArenaLobbyTests` covers lobbies, the waiting queue, and two bot
+clients playing a whole two-player game over the network (no game client needed).
+
+Planned for the public service, not built yet: real accounts and login, a rated queue (Elo), a turn timer and a
+reconnect window, hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.
 
