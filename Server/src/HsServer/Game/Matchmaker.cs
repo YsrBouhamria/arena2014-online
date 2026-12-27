@@ -24,6 +24,7 @@ internal sealed class Matchmaker(
     {
         if (header.MethodId != 1)
         {
+            lock (waitingGate) { if (waiting?.Session == session) waiting = null; } // local addition: left the queue
             Log.Warn("matchmaking", $"method {header.MethodId} not implemented");
             await session.ReplyAsync(header, new NoData());
             return;
@@ -44,10 +45,6 @@ internal sealed class Matchmaker(
             await session.ReplyAsync(header, new NoData(), status: 3);
             return;
         }
-        GameAllocation game = allocations.Allocate(scenario, match, engine);
-        game.Player = session.Player?.Name;
-        game.GameType = gameType;
-        if (engine != null && gameOver != null) game.Finished = outcome => gameOver(queued, outcome);
         var requestId = new RequestId { Id = (ulong)Interlocked.Increment(ref nextRequestId) };
         GameAccountHandle player = request.Options?.Players.FirstOrDefault()?.GameAccount;
 
@@ -56,7 +53,80 @@ internal sealed class Matchmaker(
         await session.NotifyAsync(Lobby.BgsRoutes.MatchmakingListener, 1, entry);
         await session.ReplyAsync(header, new QueueMatchmakingResponse { RequestId = requestId });
 
-        var connect = new ConnectInfo { Address = new Blizzard.GameService.Protocol.Address { Address_ = "127.0.0.1", Port = (uint)gamePort } };
+        // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
+        // queue for the Arena are matched against each other; a player nobody joins within FriendWaitSeconds plays the AI.
+        if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
+            (Program.TwoPlayers || Program.OnlinePlayers() >= 2))
+        {
+            var me = new Waiting(session, requestId, queued, engine);
+            Waiting other;
+            lock (waitingGate)
+            {
+                other = waiting != null && waiting.Session != session ? waiting : null;
+                waiting = other == null ? me : null;
+            }
+            if (other != null) { await StartTwoPlayersAsync(other, me); return; }
+            Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(FriendWaitSeconds));
+                bool alone;
+                lock (waitingGate) { alone = waiting == me; if (alone) waiting = null; }
+                if (!alone) return;
+                try { await StartAsync(me.Session, me.RequestId, me.Queued, me.Engine, null); }
+                catch (Exception e) { Log.Error("matchmaking", "starting the game against the AI failed: " + e); }
+            });
+            return;
+        }
+        await StartAsync(session, requestId, queued, engine, match);
+    }
+
+    private const int FriendWaitSeconds = 30;
+    private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine);
+    private readonly object waitingGate = new();
+    private Waiting waiting;
+
+    // One player's game against the engine (or a replay): allocate it and tell the client where to connect.
+    private async Task StartAsync(LobbySession session, RequestId requestId, QueueRequest queued, EngineSetup engine, RecordedMatch match)
+    {
+        GameAllocation game = allocations.Allocate(queued.Scenario, match, engine);
+        game.Player = session.Player?.Name;
+        game.GameType = queued.GameType;
+        if (engine != null && gameOver != null) game.Finished = outcome => gameOver(queued, outcome);
+        await SendResultAsync(session, requestId, game);
+        Log.Info("matchmaking", $"type {queued.GameType} scenario {queued.Scenario} deck {queued.DeckId} -> game {game.GameHandle} " +
+                                (engine != null ? $"(engine: {engine.Human.HeroCardId} [{engine.Human.Deck.Count} cards] vs {engine.Opponent.HeroCardId})" : $"(replay {match})"));
+    }
+
+    // local addition (friend play): one game for both players; who sits in seat 1 (and goes first) is random.
+    private async Task StartTwoPlayersAsync(Waiting first, Waiting second)
+    {
+        var (a, b) = Random.Shared.Next(2) == 0 ? (first, second) : (second, first);
+        var setup = new EngineSetup
+        {
+            Cards = a.Engine.Cards, Scenario = a.Engine.Scenario, Rules = RulesEngine.Sabber, GameSetupBody = a.Engine.GameSetupBody,
+            Human = a.Engine.Human, Opponent = b.Engine.Human, TurnTimer = false, Arena = true,
+        };
+        var pvp = new PvpGame(setup);
+        GameAllocation ga = allocations.Allocate(a.Queued.Scenario, null), gb = allocations.Allocate(b.Queued.Scenario, null);
+        ga.Pvp = gb.Pvp = pvp;
+        ga.Seat = 1; gb.Seat = 2;
+        ga.GameType = a.Queued.GameType; gb.GameType = b.Queued.GameType;
+        if (gameOver != null)
+        {
+            pvp.Finished[0] = outcome => gameOver(a.Queued, outcome);
+            pvp.Finished[1] = outcome => gameOver(b.Queued, outcome);
+        }
+        pvp.Release = () => { allocations.Remove(ga); allocations.Remove(gb); };
+        await SendResultAsync(a.Session, a.RequestId, ga);
+        await SendResultAsync(b.Session, b.RequestId, gb);
+        Log.Info("matchmaking", $"two players: {a.Queued.Player?.Name ?? "?"} ({setup.Human.HeroCardId}) vs {b.Queued.Player?.Name ?? "?"} ({setup.Opponent.HeroCardId}) " +
+                                $"-> games {ga.GameHandle} / {gb.GameHandle}");
+    }
+
+    private async Task SendResultAsync(LobbySession session, RequestId requestId, GameAllocation game)
+    {
+        var connect = new ConnectInfo { Address = new Blizzard.GameService.Protocol.Address { Address_ = session.GameHost, Port = (uint)gamePort } };
         connect.Attributes.Add(Attr("token", game.Password));
         connect.Attributes.Add(Attr("version", "hsserver"));
         connect.Attributes.Add(Attr("game", game.GameHandle));
@@ -67,8 +137,6 @@ internal sealed class Matchmaker(
             RequestId = requestId, Result = 0, ConnectInfo = connect,
             GameHandle = new GameHandle { GameInstanceId = (ulong)game.GameHandle, MatchmakerGuid = 1, GameServerGuid = 1 },
         });
-        Log.Info("matchmaking", $"type {gameType} scenario {scenario} deck {queued.DeckId} -> game {game.GameHandle} " +
-                                (engine != null ? $"(engine: {engine.Human.HeroCardId} [{engine.Human.Deck.Count} cards] vs {engine.Opponent.HeroCardId})" : $"(replay {match})"));
     }
 
     /// <summary>
@@ -82,7 +150,7 @@ internal sealed class Matchmaker(
         if (game == null) return null;
         return new PegasusShared.GameConnectionInfo
         {
-            Address = "127.0.0.1", Port = gamePort, GameHandle = game.GameHandle, ClientHandle = game.ClientHandle,
+            Address = Program.PublicHost, Port = gamePort, GameHandle = game.GameHandle, ClientHandle = game.ClientHandle,
             AuroraPassword = game.Password, Scenario = (int)game.Scenario, GameType = (PegasusShared.GameType)game.GameType,
             FormatType = PegasusShared.FormatType.FT_WILD, Version = "hsserver",
         };

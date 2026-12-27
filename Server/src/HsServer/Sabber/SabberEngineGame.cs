@@ -75,7 +75,7 @@ internal sealed class SabberEngineGame : IEngineGame
     }
 
     /// <summary>The board id in the GameSetup the client gets (0 when none).</summary>
-    private static int BoardOf(byte[] gameSetup)
+    internal static int BoardOf(byte[] gameSetup)
     {
         try { return gameSetup == null ? 0 : HsServer.Protocol.PegasusPackets.Deserialize<PegasusGame.GameSetup>(gameSetup).Board; }
         catch { return 0; }
@@ -523,7 +523,7 @@ internal sealed class SabberEngineGame : IEngineGame
     }
 
     /// <summary>The index of the top-level STEP=MAIN_READY that follows a MULLIGAN_STATE=DONE in the list (0: none).</summary>
-    private static int AfterMulliganTurnStart(List<PowerHistoryData> list)
+    internal static int AfterMulliganTurnStart(List<PowerHistoryData> list)
     {
         bool mulliganDone = false;
         int depth = 0;
@@ -539,7 +539,7 @@ internal sealed class SabberEngineGame : IEngineGame
         return 0;
     }
 
-    private static EntityChoices Choices(int id, Choice choice) => new()
+    internal static EntityChoices Choices(int id, Choice choice) => new()
     {
         Id = id, ChoiceType = (int)choice.ChoiceType,
         CountMin = choice.ChoiceType == ChoiceType.MULLIGAN ? 0 : 1,
@@ -548,13 +548,13 @@ internal sealed class SabberEngineGame : IEngineGame
         HideChosen = choice.ChoiceType == ChoiceType.MULLIGAN, UnchoosableEntities = new List<int>(),
     };
 
-    private static EntitiesChosen Chosen(int id, int playerId, List<int> entities, CHOICE_TYPE type) => new()
+    internal static EntitiesChosen Chosen(int id, int playerId, List<int> entities, CHOICE_TYPE type) => new()
     {
         ChooseEntities = new ChooseEntities { Id = id, Entities = entities.ToList() },
         PlayerId = playerId, ChoiceType = (int)type,
     };
 
-    private static AllOptions AllOptions(int id, PowerAllOptions options) => new()
+    internal static AllOptions AllOptions(int id, PowerAllOptions options) => new()
     {
         Id = id,
         Options = options.PowerOptionList.Select(o => new Option
@@ -565,7 +565,7 @@ internal sealed class SabberEngineGame : IEngineGame
         }).ToList(),
     };
 
-    private static SubOption SubOption(PowerSubOption s) => new()
+    internal static SubOption SubOption(PowerSubOption s) => new()
     {
         Id = s.EntityId, PlayError = s.PlayError, PowerKeyword = s.PowerKeyword,
         Targets = (s.Targets ?? new List<int>()).Select(t => new TargetOption { Id = t, PlayError = 0 })
@@ -573,7 +573,7 @@ internal sealed class SabberEngineGame : IEngineGame
     };
 
     // The engine move behind the client's choice: same kind, entity, target and choose-one option.
-    private static PlayerTask ToTask(Controller me, List<PlayerTask> tasks, PowerOption option, int target, int position, int subOption)
+    internal static PlayerTask ToTask(Controller me, List<PlayerTask> tasks, PowerOption option, int target, int position, int subOption)
     {
         if (option.OptionType == OptionType.END_TURN) return EndTurnTask.Any(me);
         int entity = option.MainOption.EntityId;
@@ -641,13 +641,13 @@ internal sealed class SabberEngineGame : IEngineGame
 
     // ---------- setup ----------
 
-    private static Card HeroCard(string cardId) =>
+    internal static Card HeroCard(string cardId) =>
         Cards.TryFromId(cardId) is { Type: CardType.HERO } hero ? hero : Cards.FromId("HERO_08");
 
     // Cards the rules engine doesn't know (newer Core cards without a 2021 original, see `HsServer cards --missing`)
     // can't be played: they are left out of the deck, and the log says which, so a short deck isn't a mystery.
     /// <summary>A deck's sideboards as rules-engine cards (Actions/Sideboards.cs); unknown ids are left out.</summary>
-    private static List<(Card Owner, Card Card)> Sideboard(IEnumerable<(string Owner, string Card)> entries) =>
+    internal static List<(Card Owner, Card Card)> Sideboard(IEnumerable<(string Owner, string Card)> entries) =>
         (entries ?? Enumerable.Empty<(string Owner, string Card)>())
             .Select(e => (Owner: Cards.TryFromId(e.Owner), Card: Cards.TryFromId(e.Card)))
             .Where(e => e.Owner != null && e.Card != null).ToList();
@@ -695,7 +695,7 @@ internal sealed class SabberEngineGame : IEngineGame
         return s;
     }
 
-    private static List<Card> Deck(IEnumerable<string> cardIds)
+    internal static List<Card> Deck(IEnumerable<string> cardIds)
     {
         var ids = cardIds.ToList();
         var unknown = ids.Where(id => Cards.TryFromId(id) == null).ToList();

@@ -43,8 +43,30 @@ internal static class Program
         };
     }
 
+    // local addition (friend play): where the lobby, game and shop listeners bind, and the address a client is told to
+    // connect its game to. Loopback unless the server is started with `--host <this PC's address>` (run-local.bat host <address>).
+    // The admin port always stays on loopback.
+    internal static System.Net.IPAddress BindAddress = System.Net.IPAddress.Loopback;
+    internal static string PublicHost = "127.0.0.1";
+    /// <summary>Two players who queue for an Arena game at the same time are matched against each other (`--host`).</summary>
+    internal static bool TwoPlayers;
+    /// <summary>How many players are logged in right now (set by Serve): with two or more, Arena players are matched too.</summary>
+    internal static Func<int> OnlinePlayers = () => 0;
+
     internal static int Serve(string[] args)
     {
+        if (Option(args, "--host") is string publicHost && System.Net.IPAddress.TryParse(publicHost, out _))
+        {
+            TwoPlayers = true;
+            PublicHost = publicHost;
+            if (System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(publicHost)))
+                Log.Info("server", "two-player Arena matching is on, for clients on this PC only (host 127.0.0.1)");
+            else
+            {
+                BindAddress = System.Net.IPAddress.Any;
+                Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}: anyone who can reach this PC on ports 1119 / 3724 / 1122 can log in. Use it on a LAN or a private VPN only.");
+            }
+        }
         Log.Verbose = args.Contains("--verbose");
         string root = ProjectRoot();
         bool noRecording = args.Contains("--no-recording");
@@ -67,6 +89,7 @@ internal static class Program
         if (Option(args, "--player") is string startAs && AccountStore.ValidName(startAs)) accounts.SetActive(startAs);
         Log.Info("accounts", $"active account: {accounts.ActiveName}");
         PlayerAccount defaultPlayer = accounts.Get(AccountStore.DefaultName);
+        OnlinePlayers = () => accounts.Names().Count(name => accounts.Get(name).IsOnline); // local addition (friend play)
         Log.Info("server", $"account state from {Path.GetFileName(reference)}: {account.Util.Count} util request types, " +
                            $"{account.Util.Values.Sum(l => l.Count)} exchanges, {defaultPlayer.SaveData.KeyCount} save keys (default player)");
 
@@ -89,6 +112,8 @@ internal static class Program
 
         // the scenario's adventure (client Scenario.AdventureId): 2 = Practice, other > 0 = an adventure (solo)
         var scenarioAdventure = LoadScenarioField(Path.Combine(dbfDir, "Scenario.json"), "AdventureId");
+        // local addition: the Arena with the 2014 card pool (Lobby/ArenaDrafts.cs)
+        var arena = Lobby.ArenaDrafts.Shared = new Lobby.ArenaDrafts(Path.Combine(root, "Server", "state", "arena"));
         Func<Game.QueueRequest, Game.EngineSetup> engineFactory = null;
         if (gameOptions.UseEngine)
         {
@@ -145,6 +170,20 @@ internal static class Program
                 opponentDeck ??= rules == Game.RulesEngine.Sabber && SabberStoneCore.Model.Cards.TryFromId(opponentHero) is { } oh
                     ? Sabber.RandomDecks.Build(oh.Class, new Random(), SabberStoneCore.Enums.CardSet.CORE, SabberStoneCore.Enums.CardSet.EXPERT1)
                     : Engine.Decks.BasicDeck(cards);
+                // local addition: an Arena game plays the drafted deck against an AI with a deck from the same 2014 pool
+                bool arenaGame = false;
+                if (rules == Game.RulesEngine.Sabber && arena.GameOf(queued.Player, queued.GameType, queued.DeckId) is var (arenaDeck, arenaHero))
+                {
+                    arenaGame = true;
+                    deck = arenaDeck;
+                    heroId = arenaHero;
+                    sideboard = new List<(string Owner, string Card)>();
+                    var arenaClass = Lobby.ArenaDrafts.RandomClass(opponentRng);
+                    opponentHero = Sabber.RandomDecks.Hero(arenaClass);
+                    opponentDeck = arena.RandomDeck(arenaClass, opponentRng);
+                    opponentSideboard = new List<(string Owner, string Card)>();
+                    Log.Info("arena", $"game: {heroId} [{deck.Count} cards] vs {opponentHero}");
+                }
                 // (2026-10-09) the Dalaran Heist: the run's deck, hero, Hero Power and Health against its next boss (Lobby/HeistRuns)
                 if (rules == Game.RulesEngine.Sabber && data.Heist?.IsHeist(queued.Scenario) == true && queued.Player?.SaveData is { } heistSave &&
                     data.Heist.Prepare(heistSave, queued.Scenario, queued.HeroCardDbId, new Random()) is var (runHuman, runBoss))
@@ -171,7 +210,7 @@ internal static class Program
                     GameSetupBody = Game.Boards.WithRandomBoard(gameSetup, new Random()), // a random expansion board per game, as live
                     Mode = scenarioModes.TryGetValue(queued.Scenario, out int mode) ? mode : 0,
                     // the rope in Ranked / Casual-like games; solo modes (Practice, adventures) have none (wiki Turn)
-                    TurnTimer = scenarioAdventure.GetValueOrDefault(queued.Scenario) == 0,
+                    TurnTimer = scenarioAdventure.GetValueOrDefault(queued.Scenario) == 0, Arena = arenaGame,
                     Human = new Engine.PlayerSetup { HeroCardId = heroId, Deck = deck, Sideboard = sideboard, AccountHi = accountHi, AccountLo = queued.Player?.GameAccountId ?? account.GameAccountId,
                         CoinCardId = Lobby.CoinSkins.CardOf(dbfDir, cards, playerDecks.Get(queued.DeckId)?.CosmeticCoin ?? 0, queued.Player?.Collection?.FavoriteCoinIds(), new Random()) },
                     Opponent = new Engine.PlayerSetup { HeroCardId = opponentHero, Deck = opponentDeck, Sideboard = opponentSideboard, IsAi = true },
@@ -183,7 +222,7 @@ internal static class Program
         {
             Account = account, SaveData = defaultPlayer.SaveData, Decks = decks, Matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver),
             GrantedCards = grantedCards, Accounts = accounts, Crafting = crafting, Calendar = calendar, Boosters = data.Boosters,
-            Orders = data.Orders, RewardTracks = data.RewardTracks, Zilliax = data.Zilliax, Quests = data.Quests, LuckyDraw = data.LuckyDraw, BlackMarket = data.BlackMarket, Ranked = data.Ranked, Heist = data.Heist,
+            Orders = data.Orders, RewardTracks = data.RewardTracks, Zilliax = data.Zilliax, Quests = data.Quests, LuckyDraw = data.LuckyDraw, BlackMarket = data.BlackMarket, Ranked = data.Ranked, Heist = data.Heist, Arena = arena,
             // (2026-10-09, user: "report it as owned so it shows up") Naxxramas's wings (client Wing.json, adventure 3)
             GrantedWings = Lobby.AdventureWings.All(dbfDir),
         };
@@ -203,6 +242,14 @@ internal static class Program
         // quests' XP, then 601 with the quests' progress)
         async Task GameOver(Game.QueueRequest queued, Game.GameOutcome outcome)
         {
+            // local addition (Lobby/ArenaDrafts.cs): the run's record; a finished run (3 losses) takes its deck away, so the player
+            // can't queue again until a new draft (the client learns it at its next login: it logs in again after the end screen)
+            if (arena.GameEnded(queued.Player, queued.GameType, queued.DeckId, outcome.Won) && queued.Player is { } finished)
+            {
+                foreach (var gone in finished.Decks.All().Where(d => d.Name == Lobby.ArenaDrafts.QueueDeck).ToList())
+                    finished.Decks.Delete(new PegasusUtil.DeleteDeck { Deck = gone.Id });
+                _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); try { await finished.DisconnectAsync(); } catch (Exception) { } });
+            }
             // (2026-10-09) the Dalaran Heist: the run goes on, is won or ends (Lobby/HeistRuns)
             if (data.Heist?.IsHeist(queued.Scenario) == true && queued.Player?.SaveData is { } heistSave)
                 data.Heist.GameEnded(heistSave, queued.Scenario, outcome.Won, new Random(), outcome.RunDeckEdits);
@@ -258,9 +305,12 @@ internal static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         int adminPort = int.Parse(Option(args, "--admin-port") ?? Admin.AdminServer.DefaultPort.ToString());
         Admin.AdminConsole.Start(new Admin.AdminCommands(data), cts); // commands typed into this window
+        var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), Admin.ArenaServer.DefaultPort);
         Task.WaitAll(
             new LobbyServer(context, lobbyPort).RunAsync(cts.Token),
             new Game.GameServer(allocations, gameOptions, gamePort).RunAsync(cts.Token),
+            arenaServer.RunAsync(cts.Token), // local addition
+            new Admin.DraftWeb(arenaServer, Admin.DraftWeb.DefaultPort).RunAsync(cts.Token), // local addition (Mac players)
             new Admin.AdminServer(new Admin.AdminCommands(data), adminPort).RunAsync(cts.Token),
             new Shop.CommerceServer(data, data.Shop, int.Parse(Option(args, "--shop-port") ?? Shop.CommerceServer.DefaultPort.ToString())).RunAsync(cts.Token));
         return 0;

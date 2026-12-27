@@ -23,6 +23,14 @@ internal sealed class LobbySession
     private readonly WebSocket socket;
     private readonly LobbyContext context;
     private readonly string id;
+    /// <summary>The address this client is told to connect its game to (LobbyServer.GameHostFor).</summary>
+    public string GameHost = Program.PublicHost;
+    private PegasusShared.GameConnectionInfo Unfinished()
+    {
+        var game = context.Matchmaker.Unfinished(player);
+        if (game != null) game.Address = GameHost;
+        return game;
+    }
     private readonly SemaphoreSlim sendLock = new(1, 1);
     private readonly Dictionary<int, int> utilOccurrences = new();
     private readonly HashSet<UtilExchange> notificationsSent = new();
@@ -254,10 +262,10 @@ internal sealed class LobbySession
                 await UtilReplyAsync(h, InProcess(type));
                 IProtoBuf state = type == 711
                     ? new PegasusUtil.CollectionClientStateResponse { Collection = new PegasusUtil.Collection() }
-                    : new PegasusUtil.SecondaryClientStateResponse { SecondaryState = NewSecondaryState() };
+                    : new PegasusUtil.SecondaryClientStateResponse { SecondaryState = WithArena(NewSecondaryState()) };
                 byte[] raw = Google.Protobuf.MessageExtensions.ToByteArray(UtilNotification(state));
                 byte[] payload = RewriteLoginState(raw, Decks, context.GrantedCards, out int deckCount, player?.Collection, context.Calendar, context.Quests,
-                    context.Matchmaker.Unfinished(player),
+                    Unfinished(),
                     player?.Collection != null && context.Ranked != null ? () => context.Ranked.Medal(player, RankedLadder.Recorded(context.Account)) : null, SaveData);
                 if (payload != null) await SendRawAsync(NotificationHeader(BgsRoutes.NotificationListener, 1), payload);
                 Log.Info(id, $"util {type} -> 326 + {(type == 711 ? 713 : 714)} built from the player's state (no recording; {deckCount} decks)");
@@ -280,6 +288,46 @@ internal sealed class LobbySession
                 Log.Debug(id, $"util 305 -> 306 ({context.GrantedWings.Count} granted wings, no recording)");
                 break;
             }
+            // local addition: the Arena (2014 card pool), Lobby/ArenaDrafts.cs
+            case 346 when context.Arena != null:
+                await UtilReplyAsync(h, context.Arena.Session(player));
+                Log.Info(id, "util 346 -> 351 (arena session)");
+                break;
+            case 244 when context.Arena != null:
+            {
+                IProtoBuf contents = context.Arena.Contents(player, (int)(player?.Collection?.Balance(CollectionStore.Currency.ArenaTickets) ?? 1));
+                await UtilReplyAsync(h, contents);
+                Log.Info(id, $"util 244 -> {PegasusPackets.IdOf(contents.GetType())} (arena draft contents)");
+                break;
+            }
+            case 235 when context.Arena != null:
+            {
+                IProtoBuf begun = context.Arena.Begin(player);
+                await UtilReplyAsync(h, begun);
+                Log.Info(id, $"util 235 -> {PegasusPackets.IdOf(begun.GetType())} (arena draft begin)");
+                break;
+            }
+            case 245 when context.Arena != null:
+            {
+                IProtoBuf chosen = context.Arena.Pick(player, PegasusPackets.Deserialize<PegasusUtil.DraftMakePick>(body));
+                await UtilReplyAsync(h, chosen);
+                Log.Info(id, $"util 245 -> {PegasusPackets.IdOf(chosen.GetType())} (arena pick)");
+                break;
+            }
+            case 242 when context.Arena != null:
+            {
+                IProtoBuf retired = context.Arena.Retire(player);
+                await UtilReplyAsync(h, retired);
+                Log.Info(id, $"util 242 -> {PegasusPackets.IdOf(retired.GetType())} (arena retire)");
+                break;
+            }
+            case 287 when context.Arena != null:
+                await UtilReplyAsync(h, context.Arena.AckRewards(player));
+                Log.Info(id, "util 287 -> 288 (arena rewards acked)");
+                break;
+            case 717 when context.Arena != null: // SaveArenaState: the client's own screen state; no reply known
+                Log.Info(id, $"util 717 (arena state {PegasusPackets.Deserialize<PegasusUtil.SaveArenaState>(body).State}) noted");
+                break;
             case 357: // GameSaveDataRequest
                 var saveRequest = PegasusPackets.Deserialize<PegasusUtil.GameSaveDataRequest>(body);
                 await UtilReplyAsync(h, SaveData.Get(saveRequest));
@@ -586,7 +634,7 @@ internal sealed class LobbySession
             {
                 int deckCount = 0;
                 byte[] payload = Decks == null ? notification : RewriteLoginState(notification, Decks, context.GrantedCards, out deckCount, player?.Collection, context.Calendar, context.Quests,
-                    context.Matchmaker.Unfinished(player),
+                    Unfinished(),
                     player?.Collection != null && context.Ranked != null ? () => context.Ranked.Medal(player, RankedLadder.Recorded(context.Account)) : null, SaveData);
                 if (payload == null) continue; // only lists the server sent itself
                 if (!ReferenceEquals(payload, notification)) Log.Info(id, $"714 login state: {deckCount} decks from the deck store");
@@ -974,12 +1022,25 @@ internal sealed class LobbySession
     }
 
     /// <summary>Push a Pegasus util notification (e.g. game-to-connect, save data changes).</summary>
+    // local addition: the login state's Arena sessions (Lobby/ArenaDrafts.cs)
+    private PegasusUtil.SecondaryClientState WithArena(PegasusUtil.SecondaryClientState state)
+    {
+        if (context.Arena == null) return state;
+        state.ArenaSession = context.Arena.Session(player);
+        state.UndergroundArenaSession = context.Arena.Session(player, underground: true);
+        return state;
+    }
+
     // An empty account state for a player with no recorded login (the lists the rewrite fills in place).
     private static PegasusUtil.SecondaryClientState NewSecondaryState() => new()
     {
         GameCurrencyStates = new PegasusUtil.GameCurrencyStates(),
         Boosters = new PegasusUtil.Boosters(),
         PlayerDraftTickets = new PegasusUtil.PlayerDraftTickets(),
+        // local addition: an (empty) achievements list. Without one the client's AchieveManager never becomes ready
+        // (NetCache.OnInitialClientState only calls OnInitialAchievements when the state has Achievements), and the Arena
+        // screen waits for it forever (DraftDisplay.NotifySceneLoadedWhenReady; seen 2026-12-27).
+        Achievements = new PegasusUtil.Achieves(),
         Notices = new PegasusUtil.ProfileNotices(),
         ClientOptions = new PegasusUtil.ClientOptions(), // (the client's login cache waits for the options: NetCacheClientOptions)
         GuardianVars = FeatureFlags(Program.ProjectRoot()), // the server's feature flags (Server/data/feature-flags.b64)

@@ -82,6 +82,7 @@ internal sealed class AdminCommands(ServerData data)
                 "ladder" when args.Length <= 2 => RankedLadderList(args.Length == 2 ? args[1] : "standard"),
                 "quest" when args.Length >= 2 => await QuestAsync(args[1].ToLowerInvariant(), args[2..]),
                 "practice" => Practice(args[1..]),
+                "arena" => await ArenaAsync(args[1..]), // local addition (Lobby/ArenaDrafts.cs)
                 "account" or "accounts" => await AccountAsync(args[1..]),
                 _ => Error($"unknown or incomplete command: {string.Join(' ', args)}\n\n{Help}"),
             };
@@ -93,6 +94,66 @@ internal sealed class AdminCommands(ServerData data)
     }
 
     private static Result Error(string text) => new(false, "error: " + text);
+
+    // ---------- local addition: the 2014 Arena, drafted from this console (Lobby/ArenaDrafts.cs) ----------
+    // arena | arena status | arena start | arena pick <1-3> | arena deck | arena retire   (each: [player], default the active account)
+    private async Task<Result> ArenaAsync(string[] rest)
+    {
+        Result result = Arena(rest);
+        // a drafted run needs a deck the client lets the player press Play with: made here once, from cards every player owns
+        try
+        {
+            string who = rest.Length > (rest.Length > 0 && rest[0].Equals("pick", StringComparison.OrdinalIgnoreCase) ? 2 : 1)
+                ? rest[^1] : data.Accounts.ActiveName;
+            if (result.Ok && ArenaDrafts.Shared?.Ready(who) is var (hero, _) && data.Accounts.Get(who) is { } account)
+            {
+                // exactly these 30 cards (ArenaDrafts.QueueDeckCards); a deck of that name with anything else is made again
+                var wanted = ArenaDrafts.QueueDeckCards.Select(id => SabberStoneCore.Model.Cards.TryFromId(id)).Where(c => c != null)
+                    .Take(15).SelectMany(c => new[] { c.AssetId, c.AssetId }).OrderBy(d => d).ToList();
+                var named = account.Decks.All().Where(d => d.Name == ArenaQueueDeck).ToList();
+                bool good = named.Count == 1 && account.Decks.CardIds(named[0].Id).OrderBy(d => d).SequenceEqual(wanted);
+                if (!good && wanted.Count == 30)
+                {
+                    foreach (var old in named) account.Decks.Delete(new PegasusUtil.DeleteDeck { Deck = old.Id });
+                    account.Collection?.Grant(wanted.Distinct().Select(d => (d, 2)).ToList());
+                    var created = account.Decks.Create(new PegasusUtil.CreateDeck
+                    {
+                        Name = ArenaQueueDeck, Hero = hero, DeckType = PegasusShared.DeckType.NORMAL_DECK, FormatType = PegasusShared.FormatType.FT_WILD,
+                    });
+                    account.Decks.SetData(new PegasusUtil.DeckSetData
+                    {
+                        Deck = created.Info.Id,
+                        Cards = wanted.Distinct().Select(d => new PegasusShared.DeckCardData { Def = new PegasusShared.CardDef { Asset = d, Premium = 0 }, Qty = 2 }).ToList(),
+                    });
+                    await account.DisconnectAsync(); // a running game logs in again: it reads its decks at login
+                    result = new Result(true, result.Text + $"\n\nYour deck \"{ArenaQueueDeck}\" is ready to queue with.");
+                }
+            }
+        }
+        catch (Exception e) { result = new Result(true, result.Text + "\n(the Play deck could not be made: " + e.Message + ")"); }
+        return result;
+    }
+
+    private const string ArenaQueueDeck = ArenaDrafts.QueueDeck;
+
+    private Result Arena(string[] rest)
+    {
+        ArenaDrafts arena = ArenaDrafts.Shared;
+        if (arena == null) return Error("the Arena needs the running server: type the command in the server window");
+        string sub = rest.Length > 0 ? rest[0].ToLowerInvariant() : "status";
+        int nameAt = sub == "pick" ? 2 : 1;
+        string player = rest.Length > nameAt ? rest[nameAt] : data.Accounts.ActiveName;
+        return sub switch
+        {
+            "status" => new Result(true, arena.ConsoleStatus(player)),
+            "start" => new Result(true, arena.ConsoleStart(player)),
+            "pick" when rest.Length >= 2 && int.TryParse(rest[1], out int n) => new Result(true, arena.ConsolePick(player, n)),
+            "deck" => new Result(true, arena.ConsoleDeck(player)),
+            "auto" => new Result(true, arena.ConsoleAuto(player)),
+            "retire" => new Result(true, arena.ConsoleRetire(player)),
+            _ => Error("arena status | start | pick <1-3> | auto | deck | retire   (add a player name at the end for another account)"),
+        };
+    }
 
     // ---------- accounts (2026-11-21) ----------
 

@@ -1,0 +1,224 @@
+using HsServer.Engine;
+using HsServer.Game;
+using PegasusGame;
+using SabberStoneCore.Config;
+using SabberStoneCore.Enums;
+using SabberStoneCore.Kettle;
+using SabberStoneCore.Model;
+using SabberStoneCore.Model.Entities;
+using SabberStoneCore.Tasks.PlayerTasks;
+using SGame = SabberStoneCore.Model.Game;
+
+namespace HsServer.Sabber;
+
+/// <summary>
+/// Local addition (not upstream OpenHS): one rules-engine game with a human in both seats. Each seat has its own client
+/// view (<see cref="ClientStream"/> as that player), its own options and its own open choice. Seat 1 is
+/// <see cref="EngineSetup.Human"/>, seat 2 <see cref="EngineSetup.Opponent"/>.
+/// Not in this first version: the turn timer, Rewind cards' "Rewind Timeline", AI-controlled turns.
+/// </summary>
+internal sealed class PvpEngineGame(EngineSetup setup)
+{
+    private sealed class Seat
+    {
+        public int Id;
+        public Controller Me;
+        public ClientStream Stream;
+        public int Cursor;
+        public readonly List<IProtoBuf> Outbox = new();
+        public int OptionsId;
+        public PowerAllOptions Sent;
+        public (int Id, Choice Choice)? Open;
+        public Choice Seen;
+        public List<int> Mulligan; // the mulligan answer, dealt when both players have answered
+    }
+
+    private SGame game;
+    private Seat[] seats;
+    private int nextChoiceId = 1;
+
+    public bool Started => game != null;
+    public bool Over => game != null && game.State == State.COMPLETE;
+    public bool Won(int seat) => seats[seat - 1].Me.PlayState == PlayState.WON;
+    public string Describe => $"{setup.Human.HeroCardId} vs {setup.Opponent.HeroCardId} (two players, rules engine)";
+
+    private Seat Other(Seat s) => seats[2 - s.Id];
+
+    // The Coin (or the player's coin skin) is in the second player's hand before the mulligan, and the engine counts it among
+    // the mulligan's cards: not kept, it would be shuffled into the deck (seen 2026-12-27: the second player never had it).
+    // Live: the Coin is not a mulligan card. So it is never offered to the client and always kept.
+    private bool IsCoin(Seat s, int entityId) =>
+        game.IdEntityDic.TryGetValue(entityId, out IPlayable e) && (e.Card.Id == "GAME_005" || e.Card.Id == s.Me.CoinCard?.Id);
+
+    private EntityChoices ChoicesFor(Seat s, int id, Choice choice)
+    {
+        EntityChoices packet = SabberEngineGame.Choices(id, choice);
+        if (choice.ChoiceType == ChoiceType.MULLIGAN)
+        {
+            packet.Entities.RemoveAll(e => IsCoin(s, e));
+            packet.CountMax = packet.Entities.Count;
+        }
+        return packet;
+    }
+
+    public void Start()
+    {
+        SabberEngineGame.EnsureCards(CardDb.FindDefaultDir(Program.ProjectRoot()));
+        Card hero1 = SabberEngineGame.HeroCard(setup.Human.HeroCardId), hero2 = SabberEngineGame.HeroCard(setup.Opponent.HeroCardId);
+        game = new SGame(new GameConfig
+        {
+            StartPlayer = 1, // who sits in seat 1 is random (Matchmaker)
+            Player1Name = "Player 1", Player2Name = "Player 2",
+            Player1HeroCard = hero1, Player1HeroClass = hero1.Class,
+            Player2HeroCard = hero2, Player2HeroClass = hero2.Class,
+            Player1Deck = SabberEngineGame.Deck(setup.Human.Deck), Player2Deck = SabberEngineGame.Deck(setup.Opponent.Deck),
+            Player1Sideboard = SabberEngineGame.Sideboard(setup.Human.Sideboard), Player2Sideboard = SabberEngineGame.Sideboard(setup.Opponent.Sideboard),
+            Player1CoinCard = setup.Human.CoinCardId, Player2CoinCard = setup.Opponent.CoinCardId,
+            FormatType = FormatType.FT_WILD,
+            Board = SabberEngineGame.BoardOf(setup.GameSetupBody),
+            FillDecks = false, Shuffle = true, SkipMulligan = false,
+            History = true, Logging = false,
+            RandomSeed = setup.Seed,
+            TurnTimer = false,
+        });
+        Func<int, (ulong Hi, ulong Lo, int CardBack)> accounts = playerId => playerId == 1
+            ? (setup.Human.AccountHi, setup.Human.AccountLo, setup.Human.CardBack)
+            : (setup.Opponent.AccountHi, setup.Opponent.AccountLo, setup.Opponent.CardBack);
+        seats = new[]
+        {
+            new Seat { Id = 1, Me = game.Player1, Stream = new ClientStream(1, accounts) },
+            new Seat { Id = 2, Me = game.Player2, Stream = new ClientStream(2, accounts) },
+        };
+        game.StartGame();
+        Flush();
+    }
+
+    /// <summary>The player's answer to an entity choice (mulligan, Discover...). False if it matches no open choice of theirs.</summary>
+    public bool Choose(int seat, int choiceId, List<int> entities)
+    {
+        Seat s = seats[seat - 1];
+        if (s.Open is not var (id, choice) || id != choiceId) return false;
+        s.Open = null;
+        if (choice.ChoiceType == ChoiceType.MULLIGAN)
+        {
+            s.Mulligan = entities.Where(choice.Choices.Contains).Union(choice.Choices.Where(e => IsCoin(s, e))).ToList();
+            foreach (Seat to in seats) to.Outbox.Add(SabberEngineGame.Chosen(id, s.Id, s.Mulligan, CHOICE_TYPE.MULLIGAN));
+            // both hands are dealt together, once both players have answered
+            if (seats.All(x => x.Mulligan != null || x.Me.Choice?.ChoiceType != ChoiceType.MULLIGAN))
+                foreach (Seat x in seats)
+                    if (x.Mulligan != null && x.Me.Choice?.ChoiceType == ChoiceType.MULLIGAN)
+                        Run(ChooseTask.Mulligan(x.Me, x.Mulligan), $"player {x.Id} mulligan");
+        }
+        else
+        {
+            int pick = entities.FirstOrDefault(choice.Choices.Contains);
+            if (pick == 0) pick = choice.Choices[0];
+            Run(ChooseTask.Pick(s.Me, pick), $"player {s.Id} pick");
+            s.Outbox.Add(SabberEngineGame.Chosen(id, s.Id, new List<int> { pick }, (CHOICE_TYPE)(int)choice.ChoiceType));
+        }
+        Flush();
+        return true;
+    }
+
+    /// <summary>The player's ChooseOption. False if it matches none of their current options (call <see cref="Resend"/>).</summary>
+    public bool Option(int seat, int id, int index, int target, int position, int subOption)
+    {
+        Seat s = seats[seat - 1];
+        if (Over || id != s.OptionsId || s.Sent == null || index < 0 || index >= s.Sent.PowerOptionList.Count) return false;
+        PowerOption option = s.Sent.PowerOptionList[index];
+        PowerSubOption chosen = subOption >= 0 && subOption < option.SubOptions.Count ? option.SubOptions[subOption] : option.MainOption;
+        if (option.MainOption?.PlayError > 0 || chosen != null && chosen != option.MainOption && chosen.PlayError > 0 ||
+            chosen != null && chosen.TargetErrors.Any(t => t.Id == target))
+            return false;
+        PlayerTask task = SabberEngineGame.ToTask(s.Me, s.Sent.PlayerTaskList, option, target, position, subOption);
+        if (task == null) return false;
+        s.Sent = null;
+        Run(task, $"player {s.Id} {task.PlayerTaskType} {task.Source?.Card.Id} -> {task.TargetEntity?.Card.Id}");
+        Flush();
+        return true;
+    }
+
+    public void Resend(int seat)
+    {
+        seats[seat - 1].Sent = null;
+        Flush();
+    }
+
+    public void Concede(int seat)
+    {
+        if (Over) return;
+        Run(ConcedeTask.Any(seats[seat - 1].Me), $"player {seat} concedes");
+        Flush();
+    }
+
+    /// <summary>The player's client asked for the game again (a reconnect): the game as it is now, then their choice or options.</summary>
+    public void Resume(int seat)
+    {
+        Seat s = seats[seat - 1];
+        s.Outbox.Clear();
+        List<IPowerHistoryEntry> full = game.PowerHistory.Full;
+        s.Stream.Convert(full.Skip(s.Cursor).ToList());
+        s.Cursor = full.Count;
+        s.Outbox.Add(new PegasusGame.PowerHistory { List = s.Stream.Snapshot() });
+        if (Over) return;
+        if (s.Open is var (id, choice)) s.Outbox.Add(ChoicesFor(s, id, choice));
+        s.Sent = null;
+        Flush();
+    }
+
+    public List<IProtoBuf> Drain(int seat)
+    {
+        Seat s = seats[seat - 1];
+        var packets = new List<IProtoBuf>(s.Outbox);
+        s.Outbox.Clear();
+        return packets;
+    }
+
+    private void Run(PlayerTask task, string what)
+    {
+        try { game.Process(task); }
+        catch (Exception e)
+        {
+            Exception root = e.InnerException ?? e;
+            Log.Error("rules", $"engine error during {what}: {root.GetType().Name}: {root.Message}");
+            if (game.Step == Step.MAIN_COMBAT && game.State == State.RUNNING) game.SetStepQuietly(Step.MAIN_ACTION);
+            try { game.PublishDerived(); } catch (Exception) { /* the next move reports it */ }
+        }
+    }
+
+    private void Flush()
+    {
+        List<IPowerHistoryEntry> full = game.PowerHistory.Full;
+        foreach (Seat s in seats)
+        {
+            var converted = s.Stream.Convert(full.Skip(s.Cursor).ToList());
+            s.Cursor = full.Count;
+            int turn = SabberEngineGame.AfterMulliganTurnStart(converted);
+            if (turn > 0)
+            {
+                s.Outbox.Add(new PegasusGame.PowerHistory { List = converted.GetRange(0, turn) });
+                converted = converted.GetRange(turn, converted.Count - turn);
+            }
+            if (converted.Count > 0) s.Outbox.Add(new PegasusGame.PowerHistory { List = converted });
+        }
+        if (Over) return;
+
+        // a new open choice: to its player (who answers it); a mulligan is shown to the opponent too, as live
+        foreach (Seat s in seats)
+        {
+            if (s.Me.Choice is not { } mine || s.Seen == mine) continue;
+            s.Seen = mine;
+            s.Open = (nextChoiceId++, mine);
+            s.Outbox.Add(ChoicesFor(s, s.Open.Value.Id, mine));
+            if (mine.ChoiceType == ChoiceType.MULLIGAN) Other(s).Outbox.Add(ChoicesFor(s, s.Open.Value.Id, mine));
+        }
+
+        foreach (Seat s in seats)
+        {
+            bool toAct = s.Open == null && s.Me.Choice == null && game.CurrentPlayer == s.Me && game.Step == Step.MAIN_ACTION;
+            if (!toAct || s.Sent != null) continue;
+            s.Sent = PowerOptionsBuilder.AllOptions(game, s.Me.Options(skipPrePhase: false));
+            s.Outbox.Add(SabberEngineGame.AllOptions(++s.OptionsId, s.Sent));
+        }
+    }
+}

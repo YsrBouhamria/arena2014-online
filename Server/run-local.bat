@@ -30,6 +30,7 @@ if /i "%~1"=="norecording" set "FLAGS=%FLAGS% --no-recording"
 if /i "%~1"=="sabber" set "RULES=sabber"
 if /i "%~1"=="basic" set "RULES=basic"
 if /i "%~1"=="player" (set "FLAGS=%FLAGS% --player %~2" & shift)
+if /i "%~1"=="host" (set "FLAGS=%FLAGS% --host %~2" & shift)
 shift
 goto args
 :args_done

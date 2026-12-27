@@ -188,8 +188,14 @@ internal static class UpdateClient
         using Process client = Process.Start(info)!;
         var clock = Stopwatch.StartNew();
         string export = null;
-        while (clock.Elapsed < TimeSpan.FromMinutes(5) && !client.HasExited && (export = Ready()) == null)
+        while (clock.Elapsed < TimeSpan.FromMinutes(15) && !client.HasExited && (export = Ready()) == null)
+        {
             Thread.Sleep(2000);
+            // local patch: progress, so a failed run shows how far the export got
+            int files = Directory.Exists(recorderDir) ? Directory.EnumerateFiles(recorderDir, "*.json", SearchOption.AllDirectories).Count() : 0;
+            Console.WriteLine($"    {clock.Elapsed.TotalSeconds,4:0}s: {files} exported files");
+        }
+        Console.WriteLine($"    client {(client.HasExited ? "exited by itself" : "still open")} after {clock.Elapsed.TotalSeconds:0}s");
         if (!client.HasExited)
         {
             client.CloseMainWindow();
@@ -227,6 +233,20 @@ internal static class UpdateClient
             {
                 var c = await listener.AcceptTcpClientAsync();
                 lock (held) held.Add(c);
+                // local patch: finish the WebSocket upgrade and then stay silent. A bare TCP hold let the client's connect
+                // time out after 20 s, before the card export was done; upgraded, it waits for the first RPC answer instead.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var ws = await HsServer.Net.WebSocketAcceptor.AcceptAsync(c.GetStream(), HsServer.Protocol.BgsFrame.SubProtocol, CancellationToken.None);
+                        Console.WriteLine("    (the client is connected and held; waiting for its card export)");
+                        var buffer = new byte[64 * 1024]; // read and drop what the client sends, so pings and closes are answered
+                        while (ws.State == System.Net.WebSockets.WebSocketState.Open)
+                            await ws.ReceiveAsync(buffer, CancellationToken.None);
+                    }
+                    catch (Exception e) { Console.WriteLine("    (hold: " + e.Message + ")"); }
+                });
             }
         }
         catch { } // stopped

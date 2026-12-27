@@ -24,6 +24,9 @@ internal sealed class GameAllocation
     public long GameType;
     /// <summary>The engine game, created on the first handshake; it outlives its connection (A4 reconnect).</summary>
     public EngineGame Game;
+    /// <summary>Local addition: a game between two players, and this allocation's seat in it (1 or 2); null = not one.</summary>
+    public PvpGame Pvp;
+    public int Seat;
 }
 
 /// <summary>Registry shared by matchmaker (allocates) and game server (claims on handshake).</summary>
@@ -63,7 +66,7 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(IPAddress.Loopback, port);
+        var listener = new TcpListener(Program.BindAddress, port);
         listener.Start();
         Log.Info("game", $"listening on 127.0.0.1:{port}");
         try
@@ -92,7 +95,12 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
                 var handshake = PegasusPackets.Deserialize<PegasusGame.Handshake>(body);
                 GameAllocation allocation = allocations.Claim(handshake.GameHandle, handshake.Password);
                 if (allocation == null) throw new InvalidDataException($"unknown game {handshake.GameHandle} or wrong password");
-                if (allocation.Engine != null)
+                if (allocation.Pvp != null)
+                {
+                    Log.Info(id, $"handshake ok: game {allocation.GameHandle}, two-player game, seat {allocation.Seat}");
+                    await allocation.Pvp.RunAsync(connection, allocation.Seat, id, ct);
+                }
+                else if (allocation.Engine != null)
                 {
                     EngineGame game;
                     lock (allocation)

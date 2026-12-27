@@ -17,7 +17,7 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(IPAddress.Loopback, port);
+        var listener = new TcpListener(Program.BindAddress, port);
         try { listener.Start(); }
         catch (SocketException e)
         {

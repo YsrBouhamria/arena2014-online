@@ -110,6 +110,11 @@ internal sealed class ServerData
         IReadOnlyList<(int Dbf, int Count)> grantedCards = cards.All
             .Where(c => sets.IsCurrentCore(c.DbfId) && c.Tag(Engine.GAME_TAG.COLLECTIBLE) == 1 && c.Type != Engine.TAG_CARDTYPE.HERO)
             .Select(c => (c.DbfId, c.Tag(Engine.GAME_TAG.RARITY) == (int)Engine.TAG_RARITY.LEGENDARY ? 1 : 2)).ToList();
+        // local addition: a few old neutral cards every player owns too, so the Arena's queue deck ("Arena 2014",
+        // Admin/AdminCommands.cs) reaches 30 cards for every class without giving cards to each account
+        grantedCards = grantedCards.Concat(ArenaDrafts.QueueDeckCards
+            .Where(id => cards.TryGet(id, out var filler) && grantedCards.All(g => g.Dbf != filler.DbfId))
+            .Select(id => (cards[id].DbfId, 2))).ToList();
         var crafting = new CraftingRules(dbfDir, cards, calendar);
         // B2: a new player's collection, dust and gold start as the reference session's (713 collection, 714 currencies).
         void SeedCollection(CollectionStore store)

@@ -1,0 +1,74 @@
+using System.Net.Sockets;
+using System.Text;
+using HsServer.Lobby;
+
+namespace HsServer.Admin;
+
+/// <summary>
+/// Local addition (not upstream OpenHS): the Arena draft for players on other PCs (the launcher's draft screen). One request
+/// per connection, one line: "&lt;player name&gt; TAB &lt;status|start|pick N|auto|deck|retire&gt;"; the answer is the same text the
+/// `arena` console command prints. Only these Arena commands, only for a valid player name: unlike the admin port, this one
+/// listens where the lobby does (other PCs when the server is started with --host).
+/// </summary>
+internal sealed class ArenaServer(AdminCommands commands, int port)
+{
+    public const int DefaultPort = 1123;
+    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire" };
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        var listener = new TcpListener(Program.BindAddress, port);
+        try { listener.Start(); }
+        catch (SocketException e)
+        {
+            Log.Warn("arena", $"draft port {port} unavailable ({e.Message}): the launcher's draft screen won't reach this server");
+            return;
+        }
+        Log.Info("arena", $"draft commands on {Program.BindAddress}:{port} (the launcher)");
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                _ = Task.Run(() => ServeAsync(client, ct), ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally { listener.Stop(); }
+    }
+
+    /// <summary>One draft command for one player (the launcher's port and the web page, DraftWeb).</summary>
+    internal async Task<string> AnswerAsync(string name, string command)
+    {
+        name = (name ?? "").Trim();
+        string[] words = (command ?? "status").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (!AccountStore.ValidName(name)) return "error: that player name can't be used (letters, digits, - and _, up to 24)";
+        if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
+        var args = new List<string> { "arena", words[0].ToLowerInvariant() };
+        if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
+        args.Add(name);
+        string text = (await commands.RunAsync(args.ToArray())).Text;
+        Log.Info("arena", $"{name}: {string.Join(' ', words)}");
+        return text;
+    }
+
+    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    {
+        using (client)
+        {
+            try
+            {
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
+                string line = await reader.ReadLineAsync(ct) ?? "";
+                string[] parts = line.Split('\t', 2);
+                string text = await AnswerAsync(parts[0], parts.Length > 1 ? parts[1] : "status");
+                await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException)
+            {
+                Log.Warn("arena", "bad draft connection: " + e.Message);
+            }
+        }
+    }
+}

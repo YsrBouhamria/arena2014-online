@@ -50,6 +50,8 @@ internal sealed class LobbyContext
     public RankedLadder Ranked { get; init; }
     /// <summary>The Dalaran Heist run loop: the client's loot / treasure picks and retire (save data writes).</summary>
     public HeistRuns Heist { get; init; }
+    /// <summary>Local addition: the Arena with the 2014 card pool; null: Arena packets get the stock answers.</summary>
+    public ArenaDrafts Arena { get; init; }
     /// <summary>(2026-10-09, user) adventure wings every player owns beyond the recording's (Naxxramas: the client hides a rotated
     /// adventure with no owned wing — AdventureConfig.ShouldDisplayAdventure — and the recorded account owns none of it).</summary>
     public IReadOnlyList<int> GrantedWings { get; init; } = Array.Empty<int>();
@@ -62,7 +64,7 @@ internal sealed class LobbyServer(LobbyContext context, int port)
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(IPAddress.Loopback, port);
+        var listener = new TcpListener(Program.BindAddress, port);
         listener.Start();
         Log.Info("lobby", $"listening on 127.0.0.1:{port} ({BgsFrame.SubProtocol})");
         try
@@ -77,6 +79,18 @@ internal sealed class LobbyServer(LobbyContext context, int port)
         finally { listener.Stop(); }
     }
 
+    // local addition (internet play): the game address for this client. A client that came in over the internet (through the
+    // router) gets the public address (--host); one on this PC, the LAN or a VPN gets the address it dialed, so the host's
+    // own game never has to loop back through the router.
+    internal static string GameHostFor(TcpClient client)
+    {
+        var remote = ((System.Net.IPEndPoint)client.Client.RemoteEndPoint).Address.MapToIPv4();
+        byte[] b = remote.GetAddressBytes();
+        bool local = System.Net.IPAddress.IsLoopback(remote) || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
+                     (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128) || (b[0] == 169 && b[1] == 254);
+        return local ? ((System.Net.IPEndPoint)client.Client.LocalEndPoint).Address.MapToIPv4().ToString() : Program.PublicHost;
+    }
+
     private async Task ServeAsync(TcpClient client, CancellationToken ct)
     {
         string id = "c" + Interlocked.Increment(ref connections);
@@ -87,7 +101,7 @@ internal sealed class LobbyServer(LobbyContext context, int port)
             {
                 using var socket = await WebSocketAcceptor.AcceptAsync(client.GetStream(), BgsFrame.SubProtocol, ct);
                 Log.Info(id, "connected");
-                await new LobbySession(socket, context, id).RunAsync(ct);
+                await new LobbySession(socket, context, id) { GameHost = GameHostFor(client) }.RunAsync(ct);
                 Log.Info(id, "disconnected");
             }
             catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException)

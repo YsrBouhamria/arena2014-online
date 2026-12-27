@@ -268,6 +268,8 @@ internal sealed class EngineSetup
     /// <summary>The human's turns are timed (the rope): Ranked / Casual / Brawl-like games; solo modes (Practice, adventures)
     /// aren't, unless a card limits the turn (wiki Turn: "Solo Adventures does not normally feature a turn timer").</summary>
     public bool TurnTimer { get; init; }
+    /// <summary>Local addition: an Arena game of a drafted run (Lobby/ArenaDrafts.cs); two such players can be matched.</summary>
+    public bool Arena { get; init; }
     /// <summary>(2026-10-09) the scenario's own tags (Bob's Tavern: Lobby/HeistTavern.cs); null: none (rules engine).</summary>
     public ScenarioTags ScenarioTags { get; init; }
 }
