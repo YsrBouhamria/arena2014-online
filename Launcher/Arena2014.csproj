@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Arena2014</AssemblyName>
     <RootNamespace>Arena2014</RootNamespace>
+    <ApplicationIcon>Arena2014.ico</ApplicationIcon>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <!-- one file, nothing to install on the other PC -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

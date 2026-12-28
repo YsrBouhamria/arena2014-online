@@ -4,6 +4,8 @@ using System.Drawing.Text;
 using System.IO.Compression;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -22,22 +24,41 @@ internal static class Program
     }
 }
 
+/// <summary>Colours, fonts and the scale. Everything is laid out and drawn for a 1120 x 780 window; <see cref="K"/> makes it
+/// larger on a display with scaling, as far as the screen has room.</summary>
 internal static class Theme
 {
-    // The keyboard's place, clear on the dark and on the gold buttons (the system's dotted line was lost on both).
-    public static void Focus(Graphics g, Rectangle r)
+    public const int Width = 1120, Height = 780;
+    public static readonly float K = Scale();
+
+    private static float Scale()
     {
-        r.Inflate(-5, -5);
-        using (var dark = new Pen(Color.Black, 3f)) g.DrawRectangle(dark, r);
-        using var light = new Pen(Color.White, 1f);
-        g.DrawRectangle(light, r);
+        using Graphics g = Graphics.FromHwnd(IntPtr.Zero);
+        Rectangle room = Screen.PrimaryScreen!.WorkingArea;
+        float wanted = float.TryParse(Environment.GetEnvironmentVariable("ARENA2014_SCALE"), out float asked) ? asked : g.DpiX / 96f; // (the variable: to look at a layout)
+        return Math.Clamp(Math.Min(wanted, Math.Min(room.Width / (Width + 20f), room.Height / (Height + 45f))), 0.6f, 4f);
     }
 
-    public static readonly Color Back = Color.FromArgb(22, 18, 15), Back2 = Color.FromArgb(46, 34, 24), Panel = Color.FromArgb(38, 31, 25),
-        Field = Color.FromArgb(58, 48, 39), Gold = Color.FromArgb(240, 196, 92), GoldDark = Color.FromArgb(176, 132, 44),
-        Ink = Color.FromArgb(240, 232, 218), Dim = Color.FromArgb(168, 156, 140), Line = Color.FromArgb(84, 70, 56), Mana = Color.FromArgb(46, 110, 214);
+    // The keyboard's place, clear on the dark and on the gold buttons (the system's dotted line was lost on both).
+    public static void Focus(Graphics g, float w, float h)
+    {
+        using (var dark = new Pen(Color.Black, 3f)) g.DrawRectangle(dark, 5, 5, w - 11, h - 11);
+        using var light = new Pen(Color.White, 1f);
+        g.DrawRectangle(light, 5, 5, w - 11, h - 11);
+    }
 
-    public static Font Font(float size, bool bold = false) => new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+    public static readonly Color Back = Color.FromArgb(17, 14, 13), Back2 = Color.FromArgb(58, 38, 24), Panel = Color.FromArgb(34, 27, 23),
+        Field = Color.FromArgb(54, 44, 37), Gold = Color.FromArgb(244, 202, 104), GoldDark = Color.FromArgb(184, 132, 46),
+        Ink = Color.FromArgb(244, 237, 224), Dim = Color.FromArgb(182, 169, 150), Line = Color.FromArgb(92, 74, 56), Mana = Color.FromArgb(46, 110, 214),
+        Loss = Color.FromArgb(206, 74, 58);
+
+    private static FontFamily Family(bool serif) => new(serif ? "Palatino Linotype" : "Segoe UI");
+    /// <summary>For drawing (after <see cref="Begin"/>, which scales); size in points at 100%.</summary>
+    public static Font Font(float size, bool bold = false, bool serif = false) => new(Family(serif), size * 96 / 72, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+    /// <summary>For a control, which draws its own text.</summary>
+    public static Font Scaled(float size, bool bold = false, bool serif = false) => new(Family(serif), size * 96 / 72 * K, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+
+    public static readonly StringFormat Centre = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
     public static GraphicsPath Round(RectangleF r, float radius)
     {
@@ -51,18 +72,59 @@ internal static class Theme
         return path;
     }
 
-    public static void Smooth(Graphics g)
+
+    /// <summary>Smooth drawing in the 100% layout's units.</summary>
+    public static void Begin(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.ScaleTransform(K, K);
     }
 }
 
-/// <summary>A rounded button: gold (primary), outlined, or a selectable tile (Selected).</summary>
+/// <summary>The menus in the launcher's colours.</summary>
+internal sealed class DarkMenu : ToolStripProfessionalRenderer
+{
+    private sealed class Colours : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Theme.Panel;
+        public override Color ImageMarginGradientBegin => Theme.Panel;
+        public override Color ImageMarginGradientMiddle => Theme.Panel;
+        public override Color ImageMarginGradientEnd => Theme.Panel;
+        public override Color MenuBorder => Theme.Line;
+        public override Color MenuItemBorder => Theme.Gold;
+        public override Color MenuItemSelected => Theme.Field;
+        public override Color SeparatorDark => Theme.Line;
+    }
+
+    public DarkMenu() : base(new Colours()) => RoundedEdges = false;
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        e.TextColor = e.Item.Enabled ? Theme.Ink : Theme.Dim;
+        base.OnRenderItemText(e);
+    }
+
+    /// <summary>Opens a menu under a button.</summary>
+    public static void Show(Control under, IEnumerable<(string Text, Action Do)> items)
+    {
+        var menu = new ContextMenuStrip { Renderer = new DarkMenu(), Font = Theme.Scaled(10.5f), ShowImageMargin = false, BackColor = Theme.Panel };
+        foreach (var (text, act) in items)
+        {
+            var item = new ToolStripMenuItem(text) { Padding = new Padding(4, (int)(5 * Theme.K), 4, (int)(5 * Theme.K)) };
+            item.Click += (_, _) => act();
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) => under.BeginInvoke(menu.Dispose);
+        menu.Show(under, new Point(0, under.Height + 2));
+    }
+}
+
+/// <summary>A rounded button: gold (primary), outlined, a selectable tile (Selected), or only its text (Quiet).</summary>
 internal sealed class RoundButton : Button // (a real button: keyboard and screen readers can use it)
 {
-    public bool Primary, Selected;
+    public bool Primary, Selected, Quiet;
     [System.ComponentModel.DefaultValue("")] public string Caption { get => Text; set => Text = value; }
     [System.ComponentModel.DefaultValue("")] public string Detail { get => AccessibleDescription ?? ""; set => AccessibleDescription = value; }
     public new float Size = 11f;
@@ -84,33 +146,33 @@ internal sealed class RoundButton : Button // (a real button: keyboard and scree
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        Theme.Smooth(g);
-        var r = new RectangleF(1.5f, 1.5f, Width - 3, Height - 3);
-        using GraphicsPath path = Theme.Round(r, Math.Min(12, Height / 2f - 2));
+        Theme.Begin(g);
+        float w = Width / Theme.K, h = Height / Theme.K;
+        var r = new RectangleF(1.5f, 1.5f, w - 3, h - 3);
+        using GraphicsPath path = Theme.Round(r, Math.Min(12, h / 2f - 2));
         bool gold = Primary || Selected;
         Color top = !Enabled ? Theme.Field : gold ? (hover ? Color.FromArgb(255, 214, 120) : Theme.Gold) : hover ? Color.FromArgb(74, 61, 49) : Theme.Field;
         Color bottom = !Enabled ? Theme.Field : gold ? Theme.GoldDark : Theme.Panel;
         if (down) (top, bottom) = (bottom, top);
-        using (var fill = new LinearGradientBrush(r, top, bottom, 90f)) g.FillPath(fill, path);
-        using (var pen = new Pen(Enabled ? (gold ? Theme.Gold : hover ? Theme.Gold : Theme.Line) : Theme.Line, gold ? 2f : 1.4f)) g.DrawPath(pen, path);
-        Color ink = !Enabled ? Theme.Line : gold ? Theme.Back : Theme.Ink;
+        if (!Quiet) using (var fill = new LinearGradientBrush(r, top, bottom, 90f)) g.FillPath(fill, path);
+        if (!Quiet) using (var pen = new Pen(Enabled ? (gold ? Theme.Gold : hover ? Theme.Gold : Theme.Line) : Theme.Line, gold ? 2f : 1.4f)) g.DrawPath(pen, path);
+        Color ink = !Enabled ? Theme.Dim : gold ? Theme.Back : Quiet && hover ? Theme.Gold : Theme.Ink;
         using var brush = new SolidBrush(ink);
-        using var font = Theme.Font(Size, true);
-        var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        if (Detail.Length == 0) g.DrawString(Caption, font, brush, r, centre);
+        using var font = Theme.Font(Size, true, serif: Primary);
+        if (Detail.Length == 0) g.DrawString(Caption, font, brush, r, Theme.Centre);
         else
         {
             using var small = Theme.Font(9f);
-            using var dim = new SolidBrush(!Enabled ? Theme.Line : gold ? Color.FromArgb(70, 50, 20) : Theme.Dim);
-            g.DrawString(Caption, font, brush, new RectangleF(r.X, r.Y + 8, r.Width, r.Height / 2), centre);
-            g.DrawString(Detail, small, dim, new RectangleF(r.X + 8, r.Y + r.Height / 2, r.Width - 16, r.Height / 2 - 6), centre);
+            using var dim = new SolidBrush(!Enabled ? Theme.Dim : gold ? Color.FromArgb(70, 50, 20) : Theme.Dim);
+            g.DrawString(Caption, font, brush, new RectangleF(r.X, r.Y + 6, r.Width, r.Height / 2), Theme.Centre);
+            g.DrawString(Detail, small, dim, new RectangleF(r.X + 8, r.Y + r.Height / 2, r.Width - 16, r.Height / 2 - 6), Theme.Centre);
         }
-        if (Focused && ShowFocusCues) Theme.Focus(g, ClientRectangle);
+        if (Focused && ShowFocusCues) Theme.Focus(g, w, h);
     }
 }
 
 /// <summary>A panel with a rounded, slightly lighter background.</summary>
-internal sealed class Card : Panel
+internal class Card : Panel
 {
     public Card()
     {
@@ -120,12 +182,110 @@ internal sealed class Card : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Theme.Smooth(e.Graphics);
-        using GraphicsPath path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 14);
-        using var fill = new SolidBrush(Color.FromArgb(215, Theme.Panel));
+        Theme.Begin(e.Graphics);
+        using GraphicsPath path = Theme.Round(new RectangleF(0.5f, 0.5f, Width / Theme.K - 1.5f, Height / Theme.K - 1.5f), 16);
+        using var fill = new SolidBrush(Color.FromArgb(222, Theme.Panel));
         using var pen = new Pen(Theme.Line);
         e.Graphics.FillPath(fill, path);
         e.Graphics.DrawPath(pen, path);
+    }
+}
+
+/// <summary>A text box in a rounded field, with its label above it: gold edge while it is typed in.</summary>
+internal sealed class Entry : Panel
+{
+    public readonly TextBox Box = new() { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Ink };
+    private readonly string label;
+    private readonly int top;
+
+    public Entry(string label)
+    {
+        this.label = label;
+        top = label.Length > 0 ? 24 : 0;
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        BackColor = Color.Transparent;
+        Box.AccessibleName = label;
+        Box.Font = Theme.Scaled(12.5f);
+        Controls.Add(Box);
+        Box.GotFocus += (_, _) => Invalidate();
+        Box.LostFocus += (_, _) => Invalidate();
+        Click += (_, _) => Box.Focus();
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        int y = (int)(top * Theme.K), side = (int)(14 * Theme.K);
+        Box.SetBounds(side, y + (Height - y - Box.PreferredHeight) / 2, Math.Max(10, Width - 2 * side), Box.PreferredHeight);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Theme.Begin(e.Graphics);
+        float w = Width / Theme.K, h = Height / Theme.K;
+        using var dim = new SolidBrush(Theme.Dim);
+        using var small = Theme.Font(10f);
+        e.Graphics.DrawString(label, small, dim, 0, 0);
+        using GraphicsPath path = Theme.Round(new RectangleF(1, top + 1, w - 2.5f, h - top - 2.5f), 10);
+        using var fill = new SolidBrush(Theme.Field);
+        using var pen = new Pen(Box.Focused ? Theme.Gold : Theme.Line, Box.Focused ? 2f : 1.2f);
+        e.Graphics.FillPath(fill, path);
+        e.Graphics.DrawPath(pen, path);
+    }
+}
+
+/// <summary>Where the run stands: wins of twelve in the ring, one mark per loss of three.</summary>
+internal sealed class RunBoard : Control
+{
+    private int wins, losses;
+
+    public RunBoard()
+    {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        BackColor = Color.Transparent;
+    }
+
+    public void Set(int won, int lost)
+    {
+        (wins, losses) = (won, lost);
+        AccessibleName = $"{won} wins, {lost} losses";
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Theme.Begin(g);
+        float w = Width / Theme.K;
+        var ring = new RectangleF(w / 2 - 82, 34, 164, 164);
+        using (var glow = new GraphicsPath())
+        {
+            glow.AddEllipse(RectangleF.Inflate(ring, 34, 34));
+            using var light = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(70, Theme.Gold), SurroundColors = new[] { Color.Transparent } };
+            g.FillPath(light, glow);
+        }
+        using (var inside = new SolidBrush(Theme.Back)) g.FillEllipse(inside, ring);
+        using (var rest = new Pen(Theme.Line, 10)) g.DrawEllipse(rest, ring);
+        using (var done = new Pen(Theme.Gold, 10) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            if (wins > 0) g.DrawArc(done, ring, -90, Math.Min(12, wins) * 30);
+        using var ink = new SolidBrush(Theme.Ink);
+        using var dim = new SolidBrush(Theme.Dim);
+        using var big = Theme.Font(54f, true, serif: true);
+        using var small = Theme.Font(11f);
+        g.DrawString(wins.ToString(), big, ink, new RectangleF(ring.X, ring.Y + 6, ring.Width, ring.Height - 36), Theme.Centre);
+        g.DrawString(wins == 1 ? "win" : "wins", small, dim, new RectangleF(ring.X, ring.Bottom - 58, ring.Width, 24), Theme.Centre);
+        for (int i = 0; i < 3; i++)
+        {
+            var mark = new RectangleF(w / 2 - 69 + i * 50, 220, 38, 38);
+            using var fill = new SolidBrush(i < losses ? Theme.Loss : Theme.Field);
+            using var edge = new Pen(i < losses ? Color.FromArgb(240, 140, 120) : Theme.Line, 1.5f);
+            g.FillEllipse(fill, mark);
+            g.DrawEllipse(edge, mark);
+            if (i >= losses) continue;
+            using var cross = new Pen(Color.White, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(cross, mark.X + 12, mark.Y + 12, mark.Right - 12, mark.Bottom - 12);
+            g.DrawLine(cross, mark.Right - 12, mark.Y + 12, mark.X + 12, mark.Bottom - 12);
+        }
+        g.DrawString("Three losses end the run", small, dim, new RectangleF(0, 264, w, 24), Theme.Centre);
     }
 }
 
@@ -153,42 +313,43 @@ internal sealed class DeckList : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        Theme.Smooth(g);
+        Theme.Begin(g);
+        float w0 = this.Width / Theme.K, h0 = this.Height / Theme.K;
         using var ink = new SolidBrush(Theme.Ink);
         using var dim = new SolidBrush(Theme.Dim);
         using var mana = new SolidBrush(Theme.Mana);
         using var gold = new SolidBrush(Theme.Gold);
         using var font = Theme.Font(9f);
         using var bold = Theme.Font(9f, true);
-        var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         const int curveHeight = 92;
-        int listHeight = Height - curveHeight - 8;
-        float row = cards.Count == 0 ? 20 : Math.Min(20f, listHeight / (float)cards.Count);
-        if (cards.Count == 0) g.DrawString("Your picks appear here.", font, dim, new RectangleF(0, 0, Width, 40), centre);
+        float listHeight = h0 - curveHeight - 8;
+        float row = cards.Count == 0 ? 22 : Math.Min(22f, listHeight / (float)cards.Count);
+        if (cards.Count == 0) g.DrawString("Your picks appear here.", font, dim, new RectangleF(0, 0, w0, 40), Theme.Centre);
         for (int i = 0; i < cards.Count; i++)
         {
             float y = i * row;
             g.FillEllipse(mana, 0, y + 1, row - 2, row - 2);
-            g.DrawString(cards[i].Cost.ToString(), bold, Brushes.White, new RectangleF(0, y + 1, row - 2, row - 2), centre);
-            g.DrawString(cards[i].Name, font, ink, new RectangleF(row + 4, y, Width - row - 30, row), left);
-            if (cards[i].Count > 1) g.DrawString("x" + cards[i].Count, bold, gold, new RectangleF(Width - 26, y, 26, row), centre);
+            g.DrawString(cards[i].Cost.ToString(), bold, Brushes.White, new RectangleF(0, y + 1, row - 2, row - 2), Theme.Centre);
+            g.DrawString(cards[i].Name, font, ink, new RectangleF(row + 4, y, w0 - row - 30, row), left);
+            if (cards[i].Count > 1) g.DrawString("x" + cards[i].Count, bold, gold, new RectangleF(w0 - 26, y, 26, row), Theme.Centre);
         }
         // mana curve: 0 .. 7+
         int[] curve = new int[8];
         foreach (var c in cards) curve[Math.Min(7, c.Cost)] += c.Count;
-        int top = Height - curveHeight, max = Math.Max(1, curve.Max());
-        float w = Width / 8f;
-        using var bar = new LinearGradientBrush(new Rectangle(0, top, Width, curveHeight), Theme.Gold, Theme.GoldDark, 90f);
+        float top = h0 - curveHeight;
+        int max = Math.Max(1, curve.Max());
+        float w = w0 / 8f;
+        using var bar = new LinearGradientBrush(new RectangleF(0, top, w0, curveHeight), Theme.Gold, Theme.GoldDark, 90f);
         for (int i = 0; i < 8; i++)
         {
             float h = (curveHeight - 34) * curve[i] / (float)max;
             if (curve[i] > 0)
             {
                 g.FillRectangle(bar, i * w + 4, top + 16 + (curveHeight - 34 - h), w - 8, h);
-                g.DrawString(curve[i].ToString(), font, dim, new RectangleF(i * w, top + (curveHeight - 34 - h), w, 16), centre);
+                g.DrawString(curve[i].ToString(), font, dim, new RectangleF(i * w, top + (curveHeight - 34 - h), w, 16), Theme.Centre);
             }
-            g.DrawString(i == 7 ? "7+" : i.ToString(), font, dim, new RectangleF(i * w, Height - 18, w, 18), centre);
+            g.DrawString(i == 7 ? "7+" : i.ToString(), font, dim, new RectangleF(i * w, h0 - 18, w, 18), Theme.Centre);
         }
     }
 }
@@ -244,9 +405,16 @@ internal sealed class CardView : Button
 
     private async Task LoadPictureAsync(string id)
     {
+        Image loaded = await PictureAsync(id);
+        if (loaded != null && shown == id && !IsDisposed) { picture = loaded; Invalidate(); }
+    }
+
+    /// <summary>A card's picture (kept on disk after the first time), or null: then the text card stays.</summary>
+    public static async Task<Image> PictureAsync(string id)
+    {
         try
         {
-            if (!Regex.IsMatch(id, "^[A-Za-z0-9_]+$")) return;
+            if (!Regex.IsMatch(id, "^[A-Za-z0-9_]+$")) return null;
             string file = Path.Combine(Cache, id + ".png");
             if (!File.Exists(file))
             {
@@ -254,11 +422,10 @@ internal sealed class CardView : Button
                 byte[] bytes = await Http.GetByteArrayAsync($"https://art.hearthstonejson.com/v1/render/latest/enUS/256x/{id}.png");
                 await File.WriteAllBytesAsync(file, bytes);
             }
-            Image loaded;
-            using (var stream = new MemoryStream(await File.ReadAllBytesAsync(file))) loaded = new Bitmap(Image.FromStream(stream));
-            if (shown == id && !IsDisposed) { picture = loaded; Invalidate(); }
+            using var stream = new MemoryStream(await File.ReadAllBytesAsync(file));
+            return new Bitmap(Image.FromStream(stream));
         }
-        catch (Exception) { /* no picture: the text card stays */ }
+        catch (Exception) { return null; }
     }
 
     public static string Title(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..].ToLower().Replace('_', ' ');
@@ -266,22 +433,23 @@ internal sealed class CardView : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        Theme.Smooth(g);
+        Theme.Begin(g);
+        float w0 = this.Width / Theme.K, h0 = this.Height / Theme.K;
         if (picture != null)
         {
-            float scale = Math.Min((float)Width / picture.Width, (float)Height / picture.Height) * (hover ? 1f : 0.93f);
+            float scale = Math.Min(w0 / picture.Width, h0 / picture.Height) * (hover ? 1f : 0.93f);
             float w = picture.Width * scale, h = picture.Height * scale;
             if (hover)
             {
                 using var glow = new SolidBrush(Color.FromArgb(46, Theme.Gold));
-                using GraphicsPath halo = Theme.Round(new RectangleF(2, 2, Width - 4, Height - 4), 18);
+                using GraphicsPath halo = Theme.Round(new RectangleF(2, 2, w0 - 4, h0 - 4), 18);
                 g.FillPath(glow, halo);
             }
-            g.DrawImage(picture, (Width - w) / 2, (Height - h) / 2, w, h);
-            if (Focused && ShowFocusCues) Theme.Focus(g, ClientRectangle);
+            g.DrawImage(picture, (w0 - w) / 2, (h0 - h) / 2, w, h);
+            if (Focused && ShowFocusCues) Theme.Focus(g, w0, h0);
             return;
         }
-        var area = new RectangleF(8, 8, Width - 16, Height - 16);
+        var area = new RectangleF(8, 8, w0 - 16, h0 - 16);
         using GraphicsPath path = Theme.Round(area, 14);
         using (var fill = new SolidBrush(hover ? Color.FromArgb(78, 66, 54) : Theme.Field)) g.FillPath(fill, path);
         using (var pen = new Pen(rarity, hover ? 4 : 2)) g.DrawPath(pen, path);
@@ -291,20 +459,19 @@ internal sealed class CardView : Button
         using var small = Theme.Font(9f);
         using var body = Theme.Font(10f);
         using var big = Theme.Font(15f, true);
-        var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         int left = 22;
         if (cost.Length > 0)
         {
             using var gem = new SolidBrush(Theme.Mana);
             g.FillEllipse(gem, 18, 18, 38, 38);
-            g.DrawString(cost, big, Brushes.White, new RectangleF(18, 18, 38, 38), centre);
+            g.DrawString(cost, big, Brushes.White, new RectangleF(18, 18, 38, 38), Theme.Centre);
             left = 64;
         }
-        g.DrawString(name, titleFont, ink, new RectangleF(left, 16, Width - left - 20, 46), new StringFormat { LineAlignment = StringAlignment.Center });
-        g.DrawString(meta, small, dim, new RectangleF(22, 68, Width - 44, 20));
-        using (var line = new Pen(Theme.Line)) g.DrawLine(line, 22, 92, Width - 22, 92);
-        g.DrawString(rules, body, ink, new RectangleF(22, 100, Width - 44, Height - 160));
-        if (stats.Length > 0) g.DrawString(stats, big, ink, new RectangleF(0, Height - 58, Width, 36), centre);
+        g.DrawString(name, titleFont, ink, new RectangleF(left, 16, w0 - left - 20, 46), new StringFormat { LineAlignment = StringAlignment.Center });
+        g.DrawString(meta, small, dim, new RectangleF(22, 68, w0 - 44, 20));
+        using (var line = new Pen(Theme.Line)) g.DrawLine(line, 22, 92, w0 - 22, 92);
+        g.DrawString(rules, body, ink, new RectangleF(22, 100, w0 - 44, h0 - 160));
+        if (stats.Length > 0) g.DrawString(stats, big, ink, new RectangleF(0, h0 - 58, w0, 36), Theme.Centre);
     }
 }
 
@@ -312,37 +479,41 @@ internal sealed class MainForm : Form
 {
     private const int DraftPort = 1123;
 
-    private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arena2014");
+    // (ARENA2014_HOME: a second launcher on one PC, to try hosting and joining together)
+    private static readonly string OtherHome = Environment.GetEnvironmentVariable("ARENA2014_HOME");
+    private readonly string home = OtherHome is { Length: > 0 } ? OtherHome
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arena2014");
     private string serverDir; // ...\Server: next to this program (a development folder) or installed from server.zip; null until then
     private string gameDir;
     private readonly bool canHost;
     private string draftHost;
-    private Process server;
+    private Process server, game;
+    private Tunnel tunnel; // joined: the encrypted way to the host
+    private Invite joined;
     private bool hosting;
 
     // connect page
     private readonly Panel connectPage = new() { BackColor = Color.Transparent };
-    private readonly TextBox nameBox = new(), joinBox = new(), passBox = new() { UseSystemPasswordChar = true, MaxLength = 100 };
-    private string credential = ""; // what the server gave at sign-in (saved; the password is not)
-    private readonly ComboBox hostAddress = new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
-    private readonly RoundButton hostTile = new() { Caption = "HOST", Detail = "Run the game on this PC. Your friend joins you.", Size = 15f };
-    private readonly RoundButton joinTile = new() { Caption = "JOIN", Detail = "Connect to a friend who is hosting.", Size = 15f };
-    private readonly RoundButton connect = new() { Caption = "CONNECT", Primary = true, Size = 13f };
-    private readonly Label addressLabel = new(), status = new();
+    private readonly Entry invite = new("Your friend's invite"), nameBox = new("Your name"), passBox = new("Password");
+    private readonly RoundButton joinTile = new() { Caption = "Join a friend", Size = 12f }, hostTile = new() { Caption = "Host a game", Size = 12f },
+        how = new() { Size = 11f }, connect = new() { Primary = true, Size = 16f };
+    private readonly Label howLabel = new(), hint = new(), passHint = new(), status = new();
     private readonly ProgressBar progress = new() { Visible = false, Style = ProgressBarStyle.Continuous };
+    private readonly Image[] fan = new Image[3];
 
     // draft page
     private readonly Panel draftPage = new() { BackColor = Color.Transparent, Visible = false };
-    private readonly Label heading = new(), subheading = new(), connection = new(), deckTitle = new(), message = new();
+    private readonly Label heading = new(), subheading = new(), who = new(), deckTitle = new(), message = new(), friendTitle = new(), friendText = new();
     private readonly CardView[] picks = { new(), new(), new() };
+    private readonly RunBoard board = new();
     private readonly DeckList deck = new();
-    private readonly RoundButton newRun = new() { Caption = "New run" }, auto = new() { Caption = "Auto-draft" }, retire = new() { Caption = "Retire run" },
-        back = new() { Caption = "Connection" }, password = new() { Caption = "Password" }, play = new() { Caption = "PLAY", Primary = true, Size = 18f }, copy = new() { Caption = "Copy my address" }, mac = new() { Caption = "Mac line" },
-        lobbyCreate = new() { Caption = "Create lobby" }, lobbyJoin = new() { Caption = "Join" }, lobbyLeave = new() { Caption = "Leave lobby" };
-    private readonly Label lobbyStatus = new();
-    private readonly TextBox lobbyCode = new() { MaxLength = 5, CharacterCasing = CharacterCasing.Upper };
+    private readonly RoundButton newRun = new() { Caption = "Start drafting", Primary = true, Size = 14f }, auto = new() { Caption = "Pick the rest for me", Quiet = true, Size = 10f },
+        retire = new() { Caption = "Retire this run", Quiet = true, Size = 10f }, more = new() { Caption = "Menu  ▾", Size = 10f },
+        play = new() { Caption = "PLAY", Primary = true, Size = 24f }, inviteFriend = new() { Caption = "Invite a friend", Size = 11f },
+        haveCode = new() { Caption = "I have a code", Quiet = true, Size = 10f }, leave = new() { Caption = "Leave lobby", Quiet = true, Size = 10f };
     private readonly System.Windows.Forms.Timer lobbyTimer = new() { Interval = 4000 };
     private float draftProgress;
+    private Bitmap backdrop;
 
     public MainForm()
     {
@@ -351,178 +522,269 @@ internal sealed class MainForm : Form
         canHost = serverDir != null || typeof(MainForm).Assembly.GetManifestResourceInfo("server.zip") != null;
 
         Text = "Arena 2014";
-        ClientSize = new Size(1040, 740);
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+        DarkTitle(this);
+        AutoScaleMode = AutoScaleMode.None; // (Theme.K does it)
+        ClientSize = new Size(Theme.Width, Theme.Height);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
+        BackColor = Theme.Back;
         ForeColor = Theme.Ink;
-        Font = Theme.Font(10f);
+        Font = Theme.Scaled(10f);
 
         BuildConnectPage();
         BuildDraftPage();
         AcceptButton = connect;
         Controls.Add(connectPage);
         Controls.Add(draftPage);
+        Scale(new SizeF(Theme.K, Theme.K));
+        ClientSize = new Size((int)(Theme.Width * Theme.K), (int)(Theme.Height * Theme.K));
 
-        string[] saved = File.Exists(SettingsFile) ? File.ReadAllLines(SettingsFile) : Array.Empty<string>();
-        nameBox.Text = saved.Length > 0 ? saved[0] : Regex.Replace(Environment.UserName, "[^A-Za-z0-9_-]", "");
-        joinBox.Text = saved.Length > 2 ? saved[2] : "";
-        credential = saved.Length > 4 ? saved[4] : "";
-        foreach (string a in LocalAddresses()) hostAddress.Items.Add(a);
-        hostAddress.Items.Add(Internet);
-        hostAddress.Items.Add("127.0.0.1  (this PC only, for testing)");
-        hostAddress.SelectedIndex = saved.Length > 3 && saved[3] == "internet" ? hostAddress.Items.IndexOf(Internet) : 0; // internet only once chosen
+        bool known = LoadSettings();
+        if (addressChoice.Length == 0) addressChoice = LocalAddresses().FirstOrDefault().Address ?? ThisPc;
         hostTile.Enabled = canHost;
-        SetMode(canHost && !(saved.Length > 1 && saved[1] == "join"));
-        Say("Choose Host or Join, then Connect.");
-        FormClosing += (_, _) => { try { if (server is { HasExited: false }) server.Kill(true); } catch { } if (portsOpened) RouterPorts(null); };
+        SetMode(canHost && hosting);
+        Activated += (_, _) => LookForInvite(switchToJoin: !known);
+        FormClosing += OnClosing;
+        if (File.Exists(PortsFile)) portCleanup = Task.Run(ClosePort); // the last time it ended without closing the router's port
+        _ = LoadFanAsync();
 
-        // ARENA2014_DEMO=pick|ready: the draft page with sample data and no server (to look at the layout)
+        // ARENA2014_DEMO=pick|hero|ready: the draft page with sample data and no server (to look at the layout)
         if (Environment.GetEnvironmentVariable("ARENA2014_DEMO") is { Length: > 0 } demo)
         {
-            connectPage.Visible = false;
-            draftPage.Visible = true;
-            connection.Text = "Hosting on 100.64.1.20\nYour friend chooses Join and enters that address.";
+            ShowPage(draft: true);
+            who.Text = "TestAnn   ·   rating 1016";
             string list = "  2x [1] Mana Wyrm\n  1x [2] Frostbolt\n  2x [2] Sorcerer's Apprentice\n  1x [3] Arcane Intellect\n  2x [4] Chillwind Yeti\n  1x [4] Fireball\n  1x [6] Boulderfist Ogre\n  1x [7] Flamestrike";
             ShowDraft(demo == "ready" ? "deck ready (MAGE, 30 cards), record 2-1. In the game press Play"
+                : demo == "hero" ? "  1) MAGE @HERO_08\n  2) ROGUE @HERO_03\n  3) PRIEST @HERO_09"
                 : "pick 12 of 30 (MAGE): `arena pick 1`\n  1) [2] Frostbolt  (FREE, MAGE, SPELL) :: Deal 3 damage to a character and Freeze it. @VAN_CS2_024\n  2) [4] Piloted Shredder  (COMMON, NEUTRAL, MINION) {4/3} :: Deathrattle: Summon a random 2-Cost minion. @GVG_096\n  3) [5] Loatheb  (LEGENDARY, NEUTRAL, MINION) {5/5} :: Battlecry: Enemy spells cost (5) more next turn. @FP1_030", list);
+            ShowLobby(demo == "ready" ? "lobby ABCDE: TestAnn and TestBob. You are matched with each other when both have pressed PLAY." : "no lobby");
         }
     }
 
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+    private static void DarkTitle(Form f)
+    {
+        int on = 1;
+        f.HandleCreated += (_, _) => DwmSetWindowAttribute(f.Handle, 20, ref on, 4); // (an older Windows ignores it)
+    }
+
+    private void OnClosing(object sender, FormClosingEventArgs e)
+    {
+        // the game's connection runs through this window (the server, or the encrypted way to it)
+        if (e.CloseReason == CloseReason.UserClosing && GameRuns &&
+            MessageBox.Show(this, "Hearthstone is still running and is connected through this window. Closing it ends your connection" + (hosting ? ", and your friend's." : "."),
+                "Close Arena 2014?", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) { e.Cancel = true; return; }
+        tunnel?.Dispose();
+        try { if (server is { HasExited: false }) server.Kill(true); } catch { }
+        if (File.Exists(PortsFile)) ClosePort();
+    }
+
+    // The background is the same for both pages, and every transparent control paints it again: drawn once.
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        using var fill = new LinearGradientBrush(ClientRectangle, Theme.Back2, Theme.Back, 65f);
-        e.Graphics.FillRectangle(fill, ClientRectangle);
-        Theme.Smooth(e.Graphics);
-        using var title = Theme.Font(26f, true);
-        using var small = Theme.Font(10f);
-        using var gold = new SolidBrush(Theme.Gold);
-        using var dim = new SolidBrush(Theme.Dim);
-        e.Graphics.DrawString("ARENA 2014", title, gold, 32, 18);
-        e.Graphics.DrawString("Draft from the 2014 cards. Twelve wins or three losses.", small, dim, 38, 66);
-        using var line = new Pen(Theme.Line);
-        e.Graphics.DrawLine(line, 32, 96, ClientSize.Width - 32, 96);
-        if (draftPage.Visible && draftProgress > 0)
+        if (backdrop == null || backdrop.Size != ClientSize)
         {
-            var bar = new RectangleF(32, 93, (ClientSize.Width - 64) * draftProgress, 4);
-            using var done = new SolidBrush(Theme.Gold);
-            e.Graphics.FillRectangle(done, bar);
+            backdrop?.Dispose();
+            backdrop = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
+            using Graphics g = Graphics.FromImage(backdrop);
+            g.Clear(Theme.Back);
+            Theme.Begin(g);
+            void Glow(float x, float y, float r, Color c)
+            {
+                using var p = new GraphicsPath();
+                p.AddEllipse(x - r, y - r, 2 * r, 2 * r);
+                using var b = new PathGradientBrush(p) { CenterColor = c, SurroundColors = new[] { Color.Transparent } };
+                g.FillPath(b, p);
+            }
+            Glow(280, 400, 620, Color.FromArgb(210, Theme.Back2));
+            Glow(1000, 60, 520, Color.FromArgb(120, Theme.Back2));
+            Glow(290, 390, 330, Color.FromArgb(46, Theme.Gold));
+            using var title = Theme.Font(27f, true, serif: true);
+            using var gold = new LinearGradientBrush(new RectangleF(0, 20, 10, 48), Color.FromArgb(255, 226, 150), Theme.GoldDark, 90f);
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // (ClearType has no gradients)
+            g.DrawString("Arena 2014", title, gold, 30, 18);
+            using var fade = new LinearGradientBrush(new RectangleF(31, 0, Theme.Width - 62, 10), Theme.GoldDark, Color.Transparent, 0f);
+            g.FillRectangle(fade, 32, 78, Theme.Width - 64, 1.5f);
         }
+        e.Graphics.DrawImageUnscaled(backdrop, 0, 0);
     }
 
     // ---------------------------------------------------------------- pages
 
-    private static Label Styled(Label l, float size, Color colour, bool bold = false)
+    private static Label Styled(Label l, float size, Color colour, bool bold = false, bool serif = false)
     {
         l.BackColor = Color.Transparent;
         l.ForeColor = colour;
-        l.Font = Theme.Font(size, bold);
+        l.Font = Theme.Scaled(size, bold, serif);
+        l.UseMnemonic = false;
         return l;
     }
 
-    private static void Field(Control c)
+    private void ShowPage(bool draft)
     {
-        c.BackColor = Theme.Field;
-        c.ForeColor = Theme.Ink;
-        c.Font = Theme.Font(12f);
-        if (c is TextBox t) t.BorderStyle = BorderStyle.FixedSingle;
+        connectPage.Visible = !draft;
+        draftPage.Visible = draft;
+        AcceptButton = draft ? null : connect;
     }
 
     private void BuildConnectPage()
     {
-        connectPage.SetBounds(0, 104, 1040, 636);
+        connectPage.SetBounds(0, 0, Theme.Width, Theme.Height);
+        connectPage.Paint += PaintFan;
         var box = new Card();
-        box.SetBounds(220, 36, 600, 470);
-        var nameLabel = Styled(new Label { Text = "Your name", AutoSize = true }, 10f, Theme.Dim);
-        nameLabel.Location = new Point(40, 30);
-        Field(nameBox);
-        nameBox.SetBounds(40, 54, 250, 30);
-        var passLabel = Styled(new Label { Text = "Password (new name = new account)", AutoSize = true }, 10f, Theme.Dim);
-        passLabel.Location = new Point(310, 30);
-        Field(passBox);
-        passBox.SetBounds(310, 54, 250, 30);
-        hostTile.SetBounds(40, 108, 250, 96);
-        joinTile.SetBounds(310, 108, 250, 96);
-        hostTile.Click += (_, _) => SetMode(true);
+        box.SetBounds(600, 104, 488, 646);
+        joinTile.SetBounds(28, 28, 210, 50);
+        hostTile.SetBounds(250, 28, 210, 50);
         joinTile.Click += (_, _) => SetMode(false);
-        Styled(addressLabel, 10f, Theme.Dim);
-        addressLabel.SetBounds(40, 226, 520, 22);
-        Field(hostAddress);
-        hostAddress.SetBounds(40, 250, 520, 30);
-        Field(joinBox);
-        joinBox.SetBounds(40, 250, 520, 30);
-        joinBox.PlaceholderText = "for example 100.64.1.20";
-        connect.SetBounds(40, 310, 520, 58);
+        hostTile.Click += (_, _) => SetMode(true);
+        invite.SetBounds(28, 98, 432, 70);
+        invite.Box.MaxLength = 4000; // (a whole chat message may be pasted)
+        invite.Box.PlaceholderText = "arena2014://...";
+        invite.Box.TextChanged += (_, _) => ShowHints();
+        Styled(howLabel, 10f, Theme.Dim).SetBounds(26, 96, 432, 24);
+        howLabel.Text = "How your friend reaches you";
+        how.SetBounds(28, 122, 432, 46);
+        how.Click += (_, _) => DarkMenu.Show(how, Ways().Select(w => (w.Text, (Action)(() => { addressChoice = w.Value; SetMode(true); }))));
+        Styled(hint, 9.5f, Theme.Dim).SetBounds(26, 174, 436, 44);
+        nameBox.SetBounds(28, 226, 432, 70);
+        nameBox.Box.MaxLength = 24;
+        nameBox.Box.TextChanged += (_, _) => ShowHints();
+        passBox.SetBounds(28, 310, 432, 70);
+        passBox.Box.UseSystemPasswordChar = true;
+        passBox.Box.MaxLength = 100;
+        Styled(passHint, 9.5f, Theme.Dim).SetBounds(26, 386, 436, 44);
+        connect.SetBounds(28, 442, 432, 66);
         connect.Click += async (_, _) => await ConnectAsync();
-        Styled(status, 10f, Theme.Ink);
-        status.SetBounds(40, 384, 520, 44);
-        progress.SetBounds(40, 434, 520, 8);
-        box.Controls.AddRange(new Control[] { nameLabel, nameBox, passLabel, passBox, hostTile, joinTile, addressLabel, hostAddress, joinBox, connect, status, progress });
+        Styled(status, 10.5f, Theme.Ink).SetBounds(26, 522, 436, 88);
+        progress.SetBounds(28, 618, 432, 8);
+        box.Controls.AddRange(new Control[] { joinTile, hostTile, invite, howLabel, how, hint, nameBox, passBox, passHint, connect, status, progress });
         connectPage.Controls.Add(box);
+    }
+
+    // Three cards of 2014 in a hand (pictures: see CardView; drawn backs until they are there).
+    private async Task LoadFanAsync()
+    {
+        string[] cards = { "VAN_CS2_029", "VAN_EX1_298", "VAN_EX1_116" }; // Fireball, Ragnaros, Leeroy
+        await Task.WhenAll(cards.Select(async (id, i) => { fan[i] = await CardView.PictureAsync(id); }));
+        if (!IsDisposed) connectPage.Invalidate();
+    }
+
+    private void PaintFan(object sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Theme.Begin(g);
+        for (int i = 0; i < 3; i++)
+        {
+            int n = i == 1 ? 2 : i == 2 ? 1 : 0; // (the middle one on top)
+            GraphicsState before = g.Save();
+            g.TranslateTransform(300, 960);
+            g.RotateTransform((n - 1) * 13.5f);
+            var r = new RectangleF(-128, -790 + (n == 1 ? -14 : 0), 256, 372);
+            if (fan[n] is { } picture) g.DrawImage(picture, r.X, r.Y, r.Width, r.Width * picture.Height / picture.Width);
+            else
+            {
+                using GraphicsPath path = Theme.Round(RectangleF.Inflate(r, -14, -14), 16);
+                using var fill = new LinearGradientBrush(r, Theme.Field, Theme.Panel, 70f);
+                using var edge = new Pen(Theme.GoldDark, 3);
+                g.FillPath(fill, path);
+                g.DrawPath(edge, path);
+                g.DrawEllipse(edge, -46, r.Y + r.Height / 2 - 46, 92, 92);
+            }
+            g.Restore(before);
+        }
+        using var big = Theme.Font(19f, true, serif: true);
+        using var small = Theme.Font(11f);
+        using var ink = new SolidBrush(Theme.Ink);
+        using var dim = new SolidBrush(Theme.Dim);
+        g.DrawString("Thirty picks. One deck.", big, ink, new RectangleF(32, 648, 520, 38), Theme.Centre);
+        g.DrawString("Draft from the cards of 2014 and play until twelve wins or three losses.", small, dim, new RectangleF(32, 688, 520, 28), Theme.Centre);
     }
 
     private void BuildDraftPage()
     {
-        draftPage.SetBounds(0, 104, 1040, 636);
-        Styled(heading, 18f, Theme.Ink, true).SetBounds(32, 10, 700, 36);
-        Styled(subheading, 10f, Theme.Dim).SetBounds(34, 46, 700, 22);
+        draftPage.SetBounds(0, 0, Theme.Width, Theme.Height);
+        draftPage.Paint += (_, e) =>
+        {
+            if (draftProgress <= 0) return;
+            Theme.Begin(e.Graphics);
+            using var done = new SolidBrush(Theme.Gold);
+            e.Graphics.FillRectangle(done, 32, 76.5f, (Theme.Width - 64) * draftProgress, 4);
+        };
+        Styled(who, 10.5f, Theme.Dim).SetBounds(520, 26, 440, 36);
+        who.TextAlign = ContentAlignment.MiddleRight;
+        more.SetBounds(976, 26, 112, 36);
+        more.Click += (_, _) => DarkMenu.Show(more, MenuItems());
+
+        Styled(heading, 20f, Theme.Ink, true, serif: true).SetBounds(28, 94, 780, 42);
+        Styled(subheading, 11f, Theme.Dim).SetBounds(32, 136, 780, 26);
         for (int i = 0; i < 3; i++)
         {
             int n = i + 1;
-            picks[i].SetBounds(32 + i * 240, 78, 232, 350);
+            picks[i].SetBounds(32 + i * 262, 168, 254, 384);
             picks[i].Click += async (_, _) => await DraftAsync("pick " + n);
             draftPage.Controls.Add(picks[i]);
         }
-        Styled(message, 12f, Theme.Ink);
-        message.SetBounds(32, 110, 700, 300);
+        board.SetBounds(182, 160, 480, 296);
+        Styled(message, 12f, Theme.Ink).SetBounds(82, 462, 680, 80);
+        message.TextAlign = ContentAlignment.MiddleCenter;
+        newRun.SetBounds(302, 330, 240, 60);
+        newRun.Click += async (_, _) => await DraftAsync("start");
 
         var side = new Card();
-        side.SetBounds(768, 10, 240, 520);
-        Styled(deckTitle, 11f, Theme.Gold, true).SetBounds(16, 12, 208, 24);
-        deck.SetBounds(16, 44, 208, 462);
-        side.Controls.Add(deckTitle);
-        side.Controls.Add(deck);
+        side.SetBounds(830, 94, 258, 562);
+        Styled(deckTitle, 12f, Theme.Gold, true, serif: true).SetBounds(14, 12, 230, 28);
+        deck.SetBounds(16, 48, 226, 498);
+        side.Controls.AddRange(new Control[] { deckTitle, deck });
 
-        newRun.SetBounds(32, 444, 150, 38);
-        auto.SetBounds(194, 444, 150, 38);
-        retire.SetBounds(356, 444, 150, 38);
-        newRun.Click += async (_, _) => await DraftAsync("start");
+        auto.SetBounds(32, 558, 180, 32);
+        retire.SetBounds(662, 558, 140, 32);
         auto.Click += async (_, _) => await DraftAsync("auto");
         retire.Click += async (_, _) =>
         {
-            if (MessageBox.Show(this, "End this run and lose its deck?", "Retire run", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (MessageBox.Show(this, "End this run and lose its deck?", "Retire this run", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 await DraftAsync("retire");
         };
 
-        // friendly lobby: two players who share a code are only matched with each other
-        Styled(lobbyStatus, 10f, Theme.Dim).SetBounds(32, 494, 420, 40);
-        lobbyCreate.SetBounds(460, 496, 130, 34);
-        Field(lobbyCode);
-        lobbyCode.SetBounds(600, 499, 70, 28);
-        lobbyJoin.SetBounds(678, 496, 72, 34);
-        lobbyLeave.SetBounds(460, 496, 130, 34);
-        lobbyCreate.Click += async (_, _) => await LobbyAsync("create");
-        lobbyJoin.Click += async (_, _) => { if (lobbyCode.Text.Trim().Length > 0) await LobbyAsync("join " + lobbyCode.Text.Trim()); };
-        lobbyLeave.Click += async (_, _) => await LobbyAsync("leave");
-        lobbyTimer.Tick += async (_, _) => { if (draftPage.Visible && lobbyLeave.Visible) await LobbyAsync(""); }; // see the friend arrive
+        // a lobby: two players who share its code are only matched with each other
+        var friend = new Card();
+        friend.SetBounds(32, 598, 774, 150);
+        Styled(friendTitle, 13f, Theme.Gold, true, serif: true).SetBounds(18, 14, 500, 30);
+        Styled(friendText, 10.5f, Theme.Ink).SetBounds(20, 48, 500, 90);
+        inviteFriend.SetBounds(544, 24, 206, 52);
+        haveCode.SetBounds(544, 90, 206, 36);
+        leave.SetBounds(544, 90, 206, 36);
+        inviteFriend.Click += async (_, _) => await InviteAsync(mac: false);
+        haveCode.Click += async (_, _) => { if (AskFor("Join a lobby", "Your friend's lobby code (five letters)") is { Length: > 0 } code) await LobbyAsync("join " + code); };
+        leave.Click += async (_, _) => { lobbyCode = ""; SaveSettings(); await LobbyAsync("leave"); };
+        friend.Controls.AddRange(new Control[] { friendTitle, friendText, inviteFriend, haveCode, leave });
+        lobbyTimer.Tick += async (_, _) =>
+        {
+            if (!draftPage.Visible) return;
+            if (hosting && server is { HasExited: true }) await RestartServerAsync();
+            else if (leave.Visible) await LobbyAsync(""); // see the friend arrive
+        };
         lobbyTimer.Start();
         Activated += async (_, _) => { if (draftPage.Visible && play.Enabled) await DraftAsync("status"); }; // back from a game: its record and rating
-        draftPage.Controls.AddRange(new Control[] { lobbyStatus, lobbyCreate, lobbyCode, lobbyJoin, lobbyLeave });
 
-        play.SetBounds(32, 548, 260, 68);
+        play.SetBounds(830, 668, 258, 80);
         play.Click += async (_, _) => await PlayAsync();
-        Styled(connection, 10f, Theme.Dim).SetBounds(310, 552, 440, 60);
-        copy.SetBounds(768, 548, 148, 30);
-        mac.SetBounds(922, 548, 86, 30);
-        back.SetBounds(768, 586, 148, 30);
-        password.SetBounds(922, 586, 86, 30);
-        password.Click += async (_, _) => await ChangePasswordAsync();
-        copy.Click += (_, _) => { Clipboard.SetText(HostAddress); connection.Text = "Address copied: " + HostAddress + "\nSend it to your friend."; };
-        // a friend on a Mac pastes this into Terminal: the server hands out the setup script and the draft page (port 1124)
-        mac.Click += (_, _) => { Clipboard.SetText($"bash <(curl -fsS http://{HostAddress}:1124/mac)"); connection.Text = "Mac setup line copied.\nYour friend pastes it into Terminal (needs Hearthstone installed)."; };
-        back.Click += (_, _) => { draftPage.Visible = false; connectPage.Visible = true; Invalidate(); };
-        draftPage.Controls.AddRange(new Control[] { heading, subheading, message, side, newRun, auto, retire, play, connection, copy, mac, back, password });
+        draftPage.Controls.AddRange(new Control[] { who, more, heading, subheading, board, message, newRun, side, auto, retire, friend, play });
+    }
+
+    private IEnumerable<(string, Action)> MenuItems()
+    {
+        yield return ("Copy setup line for a friend on a Mac", async () => await InviteAsync(mac: true));
+        yield return ("Change password", async () => await ChangePasswordAsync());
+        yield return ("Host or join another game", () =>
+        {
+            if (GameRuns) { Note("Close Hearthstone first: it is connected to this game."); return; }
+            ShowPage(draft: false);
+            SetMode(hosting);
+            Say("");
+        });
     }
 
     private void SetMode(bool host)
@@ -530,11 +792,43 @@ internal sealed class MainForm : Form
         hosting = host && canHost;
         hostTile.Selected = hosting;
         joinTile.Selected = !hosting;
-        hostAddress.Visible = hosting;
-        joinBox.Visible = !hosting;
-        addressLabel.Text = hosting ? "How your friend reaches you: over the internet, or a home / private network address" : "Your friend's address";
+        howLabel.Visible = how.Visible = hosting;
+        invite.Visible = !hosting;
+        how.Caption = (Ways().FirstOrDefault(w => w.Value == addressChoice).Text ?? addressChoice) + "   ▾";
+        connect.Caption = hosting ? "Host" : "Join";
         hostTile.Invalidate();
         joinTile.Invalidate();
+        ShowHints();
+    }
+
+    private void ShowHints()
+    {
+        Invite to = Invite.Parse(invite.Box.Text);
+        hint.Text = hosting ? addressChoice switch
+            {
+                Internet => "Opens one encrypted port on your router while you host, and closes it afterwards.",
+                ThisPc => "Nobody else can join. To look around on your own.",
+                _ => "For a friend in your home, or on the same private network (Tailscale, Hamachi).",
+            }
+            : to != null ? $"Encrypted connection to {to.Host}" + (to.Lobby.Length > 0 ? ". You land in your friend's lobby." : ".")
+            : invite.Box.Text.Trim().Length > 0 ? "That is not an invite. It starts with arena2014:// and your friend gets it from \"Invite a friend\"."
+            : "Your friend hosts and presses \"Invite a friend\". Copy what they send: it is filled in here by itself.";
+        passHint.Text = Credential(hosting ? "here" : to?.Key).Length > 0 ? "You are signed in on this PC. Leave it empty."
+            : "New here? Choose one now: 8 or more characters, used nowhere else. That makes your account.";
+    }
+
+    // An invite in the clipboard goes into its field by itself (nothing else in there is looked at or kept).
+    private string seenInvite = "";
+    private void LookForInvite(bool switchToJoin)
+    {
+        if (!connectPage.Visible) return;
+        string text = "";
+        try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch (ExternalException) { } // (another program has it open)
+        if (Invite.Parse(text)?.ToString() is not { } found || found == seenInvite) return;
+        seenInvite = found;
+        if (switchToJoin && hosting) SetMode(false);
+        invite.Box.Text = found;
+        if (!hosting) Say("Your friend's invite is filled in from the clipboard.");
     }
 
     private void Say(string text) => status.Text = text;
@@ -542,44 +836,98 @@ internal sealed class MainForm : Form
     // ---------------------------------------------------------------- paths, settings
 
     private string SettingsFile => Path.Combine(home, "settings.txt");
-    private string PlayerName => nameBox.Text.Trim();
-    private void SaveSettings() =>
-        File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", joinBox.Text.Trim(), hostAddress.Text == Internet ? "internet" : "lan", credential });
-    private string HostAddress => hostAddress.Text == Internet ? publicAddress : hostAddress.Text.Split(' ')[0];
+    private string PortsFile => Path.Combine(home, "router-port-open"); // exists while the router forwards a port to this PC
+    private string PlayerName => nameBox.Box.Text.Trim();
+    private string addressChoice = "", lobbyCode = "";
+    private readonly Dictionary<string, string> credentials = new(); // per server ("here" or its key): what it gave at sign-in; the password is not kept
 
-    // ---------------------------------------------------------------- internet hosting
-    private const string Internet = "Internet  (your public address; opens the ports on your router)";
-    private static readonly int[] Ports = { 1119, 3724, 1122, 1123, 1124 }; // lobby, game, shop, draft, web draft (Mac)
+    private string Credential(string at) => at != null && credentials.TryGetValue(at, out string c) && c.StartsWith(PlayerName + ".", StringComparison.OrdinalIgnoreCase) ? c : "";
+    private string ServerKey => hosting ? "here" : joined?.Key;
+
+    /// <summary>name, host/join, invite, how, lobby, then "SERVER credential" lines, the credential locked to this Windows user.</summary>
+    private void SaveSettings()
+    {
+        Directory.CreateDirectory(home);
+        File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", Invite.Parse(invite.Box.Text)?.ToString() ?? "", addressChoice, lobbyCode }
+            .Concat(credentials.Select(c => c.Key + " " + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Value), null, DataProtectionScope.CurrentUser)))));
+    }
+
+    /// <summary>False: the first start on this PC.</summary>
+    private bool LoadSettings()
+    {
+        string[] saved = File.Exists(SettingsFile) ? File.ReadAllLines(SettingsFile) : Array.Empty<string>();
+        nameBox.Box.Text = saved.Length > 0 ? saved[0] : Regex.Replace(Environment.UserName, "[^A-Za-z0-9_-]", "");
+        if (saved.Length == 0) return false;
+        hosting = saved.Length > 1 && saved[1] == "host";
+        invite.Box.Text = seenInvite = saved.Length > 2 ? Invite.Parse(saved[2])?.ToString() ?? "" : "";
+        addressChoice = saved.Length > 3 ? saved[3] : "";
+        if (addressChoice is not (Internet or ThisPc) && !LocalAddresses().Any(a => a.Address == addressChoice)) addressChoice = "";
+        if (saved.Length > 4 && Regex.IsMatch(saved[4], "^[A-Z0-9]{5}$")) lobbyCode = saved[4];
+        if (saved.Length == 5 && lobbyCode.Length == 0 && saved[4].Contains('.')) // an older launcher's file: the credential in plain text
+        {
+            if (hosting) credentials["here"] = saved[4];
+            if (addressChoice == Internet) File.WriteAllText(PortsFile, ""); // it may have left its ports open
+            SaveSettings();
+        }
+        foreach (string[] line in saved.Skip(5).Select(l => l.Split(' ')).Where(l => l.Length == 2))
+            try { credentials[line[0]] = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(line[1]), null, DataProtectionScope.CurrentUser)); }
+            catch (Exception e) when (e is CryptographicException or FormatException) { } // another PC's or user's file: sign in again
+        return true;
+    }
+
+    // ---------------------------------------------------------------- how a friend reaches a host
+    private const string Internet = "internet", ThisPc = "127.0.0.1";
+    private const int DoorPort = 1125; // the server's one port for other PCs (Server: Net/SecureDoor.cs)
+    private static readonly int[] OlderPorts = { 1119, 3724, 1122, 1123, 1124 }; // what launchers before the encrypted port opened
     private static readonly HttpClient Web = new() { Timeout = TimeSpan.FromSeconds(10) };
-    private string publicAddress, serverHost, internetNote;
-    private bool portsOpened;
+    private string publicAddress, serverHost, internetNote = "";
+    private Task portCleanup = Task.CompletedTask;
+    private string HostAddress => addressChoice == Internet ? publicAddress : addressChoice;
+
+    private static IEnumerable<(string Text, string Value)> Ways() =>
+        new[] { ("Over the internet", Internet) }.Concat(LocalAddresses().Select(a => ($"{a.Name}  ({a.Address})", a.Address))).Append(("Only this PC", ThisPc));
 
     // This PC's address on the network that leads to the internet (no packet is sent).
     private static string LanAddress()
     {
-        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        probe.Connect("8.8.8.8", 53);
-        return ((System.Net.IPEndPoint)probe.LocalEndPoint).Address.ToString();
+        try
+        {
+            using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            probe.Connect("8.8.8.8", 53);
+            return ((System.Net.IPEndPoint)probe.LocalEndPoint).Address.ToString();
+        }
+        catch (SocketException) { return null; } // no network
     }
 
-    // Asks the router (UPnP, through Windows' own NATUPnP) to forward the server ports to this PC; lan == null removes them again.
-    // Returns the router's external address, or null when the router does not do UPnP.
-    private static string RouterPorts(string lan)
+    private static List<(string Name, string Address)> LocalAddresses()
+    {
+        string main = LanAddress();
+        return NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => (n.Name, a.Address)))
+            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+            .Select(a => (a.Name, Address: a.Address.ToString())).OrderByDescending(a => a.Address == main).ToList();
+    }
+
+    // Asks the router (UPnP, through Windows' own NATUPnP) to forward the encrypted port to this PC, or with null no longer.
+    // Only mappings named "Arena 2014" are removed. Returns the router's external address, null when it does not do UPnP.
+    private static string RouterPort(string lan)
     {
         try
         {
             dynamic nat = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.NATUPnP"));
             dynamic maps = nat.StaticPortMappingCollection;
             if (maps == null) return null;
-            string external = null;
-            foreach (int port in Ports)
-            {
-                try { maps.Remove(port, "TCP"); } catch { }
-                if (lan != null) external = maps.Add(port, "TCP", port, lan, true, "Arena 2014").ExternalIPAddress;
-            }
-            return external;
+            foreach (int port in OlderPorts.Append(DoorPort))
+                try { if ((string)maps[port, "TCP"].Description == "Arena 2014") maps.Remove(port, "TCP"); } catch { } // (none there)
+            return lan == null ? "" : maps.Add(DoorPort, "TCP", DoorPort, lan, true, "Arena 2014").ExternalIPAddress;
         }
         catch { return null; }
+    }
+
+    private void ClosePort()
+    {
+        if (RouterPort(null) != null) try { File.Delete(PortsFile); } catch (IOException) { } // (no router now: tried again at the next start)
     }
 
     private async Task GoOnlineAsync()
@@ -587,12 +935,14 @@ internal sealed class MainForm : Form
         Say("Finding your public address...");
         publicAddress = (await Web.GetStringAsync("https://api.ipify.org")).Trim();
         if (!System.Net.IPAddress.TryParse(publicAddress, out _)) throw new InvalidOperationException("could not find your public address");
-        Say("Opening the ports on your router...");
-        string lan = LanAddress(), external = await Task.Run(() => RouterPorts(lan));
-        portsOpened = external != null;
-        internetNote = external == null ? $"Your router did not open the ports itself: forward TCP {string.Join(", ", Ports)} to {lan} in its settings."
-            : external != publicAddress ? "Your provider shares your public address (CGNAT), so friends cannot reach you this way. Use a private network address instead."
-            : "Router ports are open. Your friend chooses Join and enters that address.";
+        Say("Opening a port on your router...");
+        string lan = LanAddress();
+        File.WriteAllText(PortsFile, "");
+        await portCleanup;
+        string external = await Task.Run(() => RouterPort(lan));
+        if (external == null) File.Delete(PortsFile);
+        internetNote = external == null ? $"Your router did not open the port itself: forward TCP {DoorPort} to {lan} in its settings."
+            : external != publicAddress ? "Your provider shares your public address with others, so friends cannot reach you this way. Use a private network such as Tailscale instead." : "";
     }
 
     private static string FindServerDir()
@@ -632,81 +982,103 @@ internal sealed class MainForm : Form
         gameDir = FindGameDir();
     }
 
-    private static IEnumerable<string> LocalAddresses() =>
-        NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-            .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => (n.Name, a.Address)))
-            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
-            .Select(a => $"{a.Address}  ({a.Name})");
-
     // ---------------------------------------------------------------- connect
 
     private async Task ConnectAsync()
     {
         if (!Regex.IsMatch(PlayerName, "^[A-Za-z0-9_-]{1,24}$")) { Say("Your name: letters, digits, - and _ only, up to 24."); return; }
-        if (!hosting && joinBox.Text.Trim().Length == 0) { Say("Enter your friend's address first."); return; }
-        connect.Enabled = false;
+        Invite to = Invite.Parse(invite.Box.Text);
+        if (!hosting && to == null) { Say("Paste your friend's invite first."); return; }
+        connect.Enabled = hostTile.Enabled = joinTile.Enabled = false;
         try
         {
-            Directory.CreateDirectory(home);
+            Say("Getting ready...");
             SaveSettings();
+            tunnel?.Dispose();
+            tunnel = null;
+            joined = null;
             if (hosting) await EnsureServerAsync();
+            else
+            {
+                Say("Connecting...");
+                tunnel = await Tunnel.OpenAsync(to, Tunnel.Usual); // (before the long part: a dead invite shows at once)
+                joined = to;
+                draftHost = tunnel.Address;
+                if (!await SignInAsync()) return;
+            }
             await SetupGameAsync();
             if (hosting)
             {
-                // the server is rebuilt here when its source is newer than the built one (only where the .NET SDK is installed)
-                bool rebuild = await ServerSourceIsNewerAsync();
-                if (hostAddress.Text == Internet) await GoOnlineAsync();
-                // a server this launcher did not start only listens on this PC: it is replaced, so a friend can connect
-                if ((rebuild || server is not { HasExited: false } || serverHost != HostAddress) && await PortOpenAsync("127.0.0.1"))
-                {
-                    Say("Stopping the running server...");
-                    if (server is { HasExited: false }) { server.Kill(true); await server.WaitForExitAsync(); }
-                    await RunHiddenAsync(Path.Combine(serverDir, "run", "HsServer.exe"), "local", "--stop");
-                    for (int i = 0; i < 15 && await PortOpenAsync("127.0.0.1"); i++) await Task.Delay(1000);
-                }
-                if (rebuild)
-                {
-                    Say("Updating the server (about a minute)...");
-                    var (code, output) = await RunHiddenAsync("dotnet", "build", Path.Combine(serverDir, "src", "HsServer", "HsServer.csproj"),
-                        "-c", "Release", "-o", Path.Combine(serverDir, "run"), "-nologo", "-v", "q");
-                    if (code != 0)
-                        throw new InvalidOperationException("the server update failed: " + (output.Split('\n').FirstOrDefault(l => l.Contains("error ")) ?? output).Trim());
-                }
-                if (!await PortOpenAsync("127.0.0.1"))
-                {
-                    if (!await HasRuntimeAsync())
-                        throw new InvalidOperationException("hosting needs the free .NET 9 Runtime from Microsoft (dotnet.microsoft.com/download/dotnet/9.0). Joining works without it.");
-                    Say("Starting the server...");
-                    var info = new ProcessStartInfo(Path.Combine(serverDir, "run", "HsServer.exe"))
-                    {
-                        WorkingDirectory = serverDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-                    };
-                    foreach (string a in new[] { "local", "--no-client", "--rules", "sabber", "--host", HostAddress }) info.ArgumentList.Add(a);
-                    server = Process.Start(info);
-                    serverHost = HostAddress;
-                    for (int i = 0; i < 90 && !await PortOpenAsync("127.0.0.1"); i++)
-                    {
-                        if (server.HasExited) throw new InvalidOperationException("the server stopped while starting (see Server\\logs)");
-                        await Task.Delay(1000);
-                    }
-                }
+                await StartServerAsync();
                 draftHost = "127.0.0.1";
+                if (!await SignInAsync()) return;
             }
-            else draftHost = joinBox.Text.Trim();
-            if (!await PortOpenAsync(draftHost))
-                throw new InvalidOperationException(hosting ? "the server did not start" : $"no server answers at {draftHost}. Is your friend hosting, and is the address right?");
-            if (!await SignInAsync()) return;
-            connection.Text = hosting ? $"Hosting on {HostAddress}\n" + (hostAddress.Text == Internet ? internetNote : "Your friend chooses Join and enters that address.") : $"Connected to {draftHost}";
-            copy.Visible = mac.Visible = hosting;
-            password.Visible = credential.Length > 0; // (a server for this PC only has no passwords)
-            connectPage.Visible = false;
-            draftPage.Visible = true;
+            Say("");
+            ShowPage(draft: true);
             await DraftAsync("status");
-            Say("Connected.");
+            string code = hosting ? lobbyCode : to.Lobby;
+            if (code.Length > 0) await LobbyAsync("open " + code);
+            if (hosting && internetNote.Length > 0 && addressChoice == Internet) Note(internetNote);
         }
-        catch (Exception e) { Say("Could not connect: " + e.Message); }
-        finally { connect.Enabled = true; progress.Visible = false; }
+        catch (Exception e) { Say("Could not connect: " + e.Message + (e.Message.EndsWith('?') ? "" : ".")); }
+        finally { connect.Enabled = joinTile.Enabled = true; hostTile.Enabled = canHost; progress.Visible = false; }
+    }
+
+    // The server stopped by itself: up again, and running matches with it (they are saved move by move; the games reconnect).
+    private async Task RestartServerAsync()
+    {
+        lobbyTimer.Stop();
+        try
+        {
+            Note("The server stopped. Starting it again...");
+            await StartServerAsync();
+            await DraftAsync("status"); // (and the lobby)
+            Note("The server is back. A match in progress goes on.");
+        }
+        catch (Exception e) { Note("The server stopped: " + e.Message + "."); await Task.Delay(15000); }
+        finally { lobbyTimer.Start(); }
+    }
+
+    private async Task StartServerAsync()
+    {
+        // the server is rebuilt here when its source is newer than the built one (only where the .NET SDK is installed)
+        bool rebuild = await ServerSourceIsNewerAsync();
+        if (addressChoice == Internet) await GoOnlineAsync();
+        // a server this launcher did not start may not be open to others: it is replaced
+        if ((rebuild || server is not { HasExited: false } || serverHost != HostAddress) && await PortOpenAsync())
+        {
+            Say("Stopping the running server...");
+            if (server is { HasExited: false }) { server.Kill(true); await server.WaitForExitAsync(); }
+            await RunHiddenAsync(Path.Combine(serverDir, "run", "HsServer.exe"), "local", "--stop");
+            for (int i = 0; i < 15 && await PortOpenAsync(); i++) await Task.Delay(1000);
+        }
+        if (rebuild)
+        {
+            Say("Updating the server (about a minute)...");
+            var (code, output) = await RunHiddenAsync("dotnet", "build", Path.Combine(serverDir, "src", "HsServer", "HsServer.csproj"),
+                "-c", "Release", "-o", Path.Combine(serverDir, "run"), "-nologo", "-v", "q");
+            if (code != 0)
+                throw new InvalidOperationException("the server update failed: " + (output.Split('\n').FirstOrDefault(l => l.Contains("error ")) ?? output).Trim());
+        }
+        if (await PortOpenAsync()) return;
+        // (the packed server brings its own .NET)
+        if (!File.Exists(Path.Combine(serverDir, "run", "coreclr.dll")) && !await HasRuntimeAsync())
+            throw new InvalidOperationException("hosting needs the free .NET 9 Runtime from Microsoft (dotnet.microsoft.com/download/dotnet/9.0). Joining works without it");
+        Say("Starting the server...");
+        var info = new ProcessStartInfo(Path.Combine(serverDir, "run", "HsServer.exe"))
+        {
+            WorkingDirectory = serverDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+        };
+        foreach (string a in new[] { "local", "--no-client", "--rules", "sabber", "--host", HostAddress, "--login", "--door" }) info.ArgumentList.Add(a);
+        if (OtherHome is { Length: > 0 }) { info.ArgumentList.Add("--state"); info.ArgumentList.Add(Path.Combine(home, "state")); } // (its own accounts)
+        server = Process.Start(info);
+        serverHost = HostAddress;
+        for (int i = 0; i < 180 && !await PortOpenAsync(); i++)
+        {
+            if (server.HasExited) throw new InvalidOperationException("the server stopped while starting (see Server\\logs)");
+            await Task.Delay(500);
+        }
+        if (!await PortOpenAsync()) throw new InvalidOperationException("the server did not start");
     }
 
     private async Task<bool> ServerSourceIsNewerAsync()
@@ -746,13 +1118,13 @@ internal sealed class MainForm : Form
         return (p.ExitCode, await output + await errors);
     }
 
-    private static async Task<bool> PortOpenAsync(string host)
+    private static async Task<bool> PortOpenAsync()
     {
         try
         {
             using var client = new TcpClient();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await client.ConnectAsync(host, DraftPort, cts.Token);
+            await client.ConnectAsync("127.0.0.1", DraftPort, cts.Token);
             return true;
         }
         catch (Exception e) when (e is SocketException or OperationCanceledException) { return false; }
@@ -819,75 +1191,109 @@ internal sealed class MainForm : Form
 
     // ---------------------------------------------------------------- the draft
 
-    // a draft command as the signed-in player (a server that only serves this PC takes the bare name)
-    private Task<string> AskAsync(string command) => SendAsync($"{(credential.Length > 0 ? credential : PlayerName)}\t{command}");
+    // a draft command as the signed-in player
+    private Task<string> AskAsync(string command) => SendAsync($"{(Credential(ServerKey) is { Length: > 0 } c ? c : PlayerName)}\t{command}");
 
     private async Task<string> SendAsync(string line)
     {
         using var client = new TcpClient();
-        await client.ConnectAsync(draftHost, DraftPort);
-        NetworkStream stream = client.GetStream();
-        await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return await reader.ReadToEndAsync();
+        using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            await client.ConnectAsync(draftHost, DraftPort, patience.Token);
+            NetworkStream stream = client.GetStream();
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), patience.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            string answer = await reader.ReadToEndAsync(patience.Token);
+            return answer.Length > 0 ? answer : throw new IOException("the connection to the host was lost");
+        }
+        catch (Exception e) when (e is OperationCanceledException or SocketException) { throw new IOException(hosting ? "the server does not answer" : "the host does not answer"); }
     }
 
     // Without a typed password: the saved credential, if the server still takes it. With one: sign in, or make the account
     // when the name is new. False = the player has something to fix (said in the status line).
     private async Task<bool> SignInAsync()
     {
-        if (!credential.StartsWith(PlayerName + ".", StringComparison.OrdinalIgnoreCase)) credential = "";
-        if (passBox.Text.Length == 0)
+        string typed = passBox.Box.Text;
+        if (typed.Length == 0)
         {
-            string reply = await AskAsync("lobby");
-            // a server that does not know this credential (another host, or one for this PC only): try the bare name
-            if (reply.StartsWith("error:") && credential.Length > 0) { credential = ""; reply = await AskAsync("lobby"); }
-            if (!reply.StartsWith("error:")) return true;
-            Say("Type your password. New here? Choose one (8 or more characters, used nowhere else) to create your account.");
+            if (Credential(ServerKey).Length > 0 && !(await AskAsync("lobby")).StartsWith("error:")) return true;
+            credentials.Remove(ServerKey);
+            ShowHints();
+            Say("Type your password.");
+            passBox.Box.Focus();
             return false;
         }
-        string answer = await SendAsync($"{PlayerName}\tlogin {passBox.Text}");
-        if (answer == "error: no account has that name") answer = await SendAsync($"{PlayerName}\tregister {passBox.Text}");
-        if (!answer.StartsWith("ok ")) { Say("Could not sign in: " + Regex.Replace(answer, "^error: ", "")); return false; }
-        credential = answer[3..].Trim();
-        passBox.Text = "";
+        string answer = await SendAsync($"{PlayerName}\tlogin {typed}");
+        if (answer == "error: no account has that name") answer = await SendAsync($"{PlayerName}\tregister {typed}");
+        if (!answer.StartsWith("ok ")) { Say("Could not sign in: " + Problem(answer) + "."); return false; }
+        credentials[ServerKey] = answer[3..].Trim();
+        passBox.Box.Text = "";
         SaveSettings();
+        ShowHints();
         return true;
     }
 
-    private async Task ChangePasswordAsync()
+    private static string Problem(string answer) => Regex.Replace(answer, "^error: ", "").Trim();
+
+    /// <summary>A small window that asks for one or more lines; null when cancelled.</summary>
+    private string[] AskFor(string title, string button, bool secret, params string[] labels)
     {
         using var form = new Form
         {
-            Text = "Change password", ClientSize = new Size(320, 206), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Back, ForeColor = Theme.Ink, Font = Font,
+            Text = title, ClientSize = new Size(380, 40 + labels.Length * 84 + 56), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.Manual,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Back, ForeColor = Theme.Ink, Font = Font, AutoScaleMode = AutoScaleMode.None,
         };
-        TextBox old = new() { UseSystemPasswordChar = true, MaxLength = 100, AccessibleName = "Password now" },
-            fresh = new() { UseSystemPasswordChar = true, MaxLength = 100, AccessibleName = "New password, 8 or more characters" };
-        Field(old);
-        Field(fresh);
-        old.SetBounds(20, 34, 280, 30);
-        fresh.SetBounds(20, 98, 280, 30);
-        // (labels, not placeholders: a focused box hides its placeholder)
-        Label Over(string text, int y) => new() { Text = text, ForeColor = Theme.Dim, Location = new Point(18, y), AutoSize = true };
-        var ok = new RoundButton { Caption = "Change", DialogResult = DialogResult.OK, Primary = true };
+        DarkTitle(form);
+        var entries = labels.Select(l => new Entry(l)).ToArray();
+        for (int i = 0; i < entries.Length; i++)
+        {
+            entries[i].SetBounds(24, 22 + i * 84, 332, 70);
+            entries[i].Box.UseSystemPasswordChar = secret;
+            entries[i].Box.MaxLength = 100;
+            form.Controls.Add(entries[i]);
+        }
+        var ok = new RoundButton { Caption = button, DialogResult = DialogResult.OK, Primary = true };
         var cancel = new RoundButton { Caption = "Cancel", DialogResult = DialogResult.Cancel };
-        ok.SetBounds(110, 150, 90, 34);
-        cancel.SetBounds(210, 150, 90, 34);
-        form.Controls.AddRange(new Control[] { Over("Password now", 12), old, Over("New password (8 or more characters)", 76), fresh, ok, cancel });
+        ok.SetBounds(136, 30 + labels.Length * 84, 106, 42);
+        cancel.SetBounds(250, 30 + labels.Length * 84, 106, 42);
+        form.Controls.Add(ok);
+        form.Controls.Add(cancel);
         form.AcceptButton = ok;
         form.CancelButton = cancel;
-        if (form.ShowDialog(this) != DialogResult.OK) return;
-        try
-        {
-            string answer = await SendAsync($"{PlayerName}\tpassword {old.Text}\t{fresh.Text}");
-            if (answer.StartsWith("ok ")) { credential = answer[3..].Trim(); SaveSettings(); }
-            connection.Text = answer.StartsWith("ok ") ? "Password changed. Sign in again on your other devices.\nA running game needs a restart from here." : "Not changed: " + Regex.Replace(answer, "^error: ", "");
-        }
-        catch (Exception e) { connection.Text = "Not changed: " + e.Message; }
+        Size inside = form.ClientSize;
+        form.Scale(new SizeF(Theme.K, Theme.K));
+        form.ClientSize = new Size((int)(inside.Width * Theme.K), (int)(inside.Height * Theme.K));
+        form.Location = new Point(Left + (Width - form.Width) / 2, Top + (Height - form.Height) / 2);
+        return form.ShowDialog(this) == DialogResult.OK ? entries.Select(e => e.Box.Text).ToArray() : null;
     }
 
-    private string rating = "";
+    private string AskFor(string title, string label) => AskFor(title, "Join", false, label)?[0].Trim();
+
+    private async Task ChangePasswordAsync()
+    {
+        if (AskFor("Change password", "Change", true, "Password now", "New password (8 or more characters)") is not { } typed) return;
+        try
+        {
+            string answer = await SendAsync($"{PlayerName}\tpassword {typed[0]}\t{typed[1]}");
+            if (answer.StartsWith("ok ")) { credentials[ServerKey] = answer[3..].Trim(); SaveSettings(); }
+            Note(answer.StartsWith("ok ") ? "Password changed. Sign in again on your other devices. If Hearthstone is open, close it and press PLAY again." : "Not changed: " + Problem(answer) + ".");
+        }
+        catch (Exception e) when (e is SocketException or IOException) { Note("Not changed: " + e.Message + "."); }
+    }
+
+    // ---------------------------------------------------------------- playing with a friend
+
+    private string note = "", lobbyNow = "";
+    private DateTime noteUntil;
+
+    /// <summary>Something to tell the player, for a while in place of the lobby's text.</summary>
+    private void Note(string text)
+    {
+        note = text;
+        noteUntil = DateTime.UtcNow.AddSeconds(12);
+        ShowLobby(lobbyNow);
+    }
 
     private async Task LobbyAsync(string command)
     {
@@ -895,18 +1301,57 @@ internal sealed class MainForm : Form
         try
         {
             string mine = await AskAsync("rating"); // "rating 1016: ..." (games against other players in the open queue)
-            rating = mine.StartsWith("rating ") ? mine.Split(':')[0] + "  ·  " : "";
-            ShowLobby(await AskAsync(("lobby " + command).Trim()));
+            who.Text = PlayerName + (mine.StartsWith("rating ") ? "   ·   " + mine.Split(':')[0] : "");
+            string answer = await AskAsync(("lobby " + command).Trim());
+            if (answer.StartsWith("error:"))
+            {
+                Note((command.StartsWith("open") ? "You could not enter your friend's lobby: " : "") + Problem(answer) + ".");
+                answer = await AskAsync("lobby");
+            }
+            // the server was restarted and forgot the lobby: in again
+            if (command.Length == 0 && !answer.StartsWith("lobby ") && Regex.Match(lobbyNow, @"^lobby (\w+)") is { Success: true } was)
+                answer = await AskAsync("lobby open " + was.Groups[1].Value);
+            ShowLobby(answer);
         }
-        catch (Exception e) when (e is SocketException or IOException) { }
+        catch (Exception e) when (e is SocketException or IOException) { Note("No answer: " + e.Message + "."); }
     }
 
     private void ShowLobby(string text)
     {
-        bool inLobby = text.StartsWith("lobby ");
-        lobbyStatus.Text = rating + "Friendly lobby\n" + Regex.Replace(text, "^error: ", "");
-        lobbyCreate.Visible = lobbyCode.Visible = lobbyJoin.Visible = !inLobby;
-        lobbyLeave.Visible = inLobby;
+        lobbyNow = text;
+        Match m = Regex.Match(text, @"^lobby (\w+): (?:(\S+) and (\S+)\.)?");
+        bool full = m.Groups[2].Success;
+        string friend = !full ? "" : m.Groups[2].Value.Equals(PlayerName, StringComparison.OrdinalIgnoreCase) ? m.Groups[3].Value : m.Groups[2].Value;
+        friendTitle.Text = full ? $"You and {friend}" : m.Success ? "Waiting for your friend" : "Play with a friend";
+        friendText.Text = DateTime.UtcNow < noteUntil ? note
+            : text.Contains("waits for you") ? $"{friend} has pressed PLAY and is waiting for you."
+            : full ? "You are in one lobby. When both of you have pressed PLAY, the match starts."
+            : m.Success ? $"Send them the invite. Lobby code: {m.Groups[1].Value}.\nYou can press PLAY already: the game waits for your friend."
+            : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the nearest player here, or a computer opponent after 30 seconds.";
+        inviteFriend.Caption = m.Success ? "Copy invite" : "Invite a friend";
+        inviteFriend.Visible = !full;
+        haveCode.Visible = !m.Success;
+        leave.Visible = m.Success;
+    }
+
+    // Copies an invite to this server and this player's lobby (made if there is none).
+    private async Task InviteAsync(bool mac)
+    {
+        if (hosting && addressChoice == ThisPc) Note("You host for this PC only, so an invite works on this PC only. Choose another way in the menu under \"Host or join another game\".");
+        try
+        {
+            if (!lobbyNow.StartsWith("lobby ")) await LobbyAsync("create");
+            Match m = Regex.Match(lobbyNow, @"^lobby (\w+)");
+            string[] door = (await AskAsync("door")).Trim().Split(' ');
+            if (!m.Success || door.Length != 3 || door[0] != "door") { Note("No invite: " + Problem(string.Join(' ', door)) + "."); return; }
+            Invite to = hosting ? new Invite(HostAddress, int.Parse(door[1]), door[2], m.Groups[1].Value) : joined with { Lobby = m.Groups[1].Value };
+            if (hosting) { lobbyCode = to.Lobby; SaveSettings(); }
+            seenInvite = to.ToString(); // (not one for this launcher)
+            Clipboard.SetText(mac ? $"bash <(curl -fsSk --pinnedpubkey \"sha256//{to.Pin}\" \"https://{to.Host}:{to.Port}/mac?{to.Lobby}\")" : to.ToString());
+            Note(mac ? "Mac setup line copied. Your friend pastes it into Terminal (Hearthstone must be installed there)."
+                : "Invite copied. Send it to your friend in any chat: they paste it into this launcher and are in your lobby.");
+        }
+        catch (Exception e) when (e is SocketException or IOException or ExternalException) { Note("No invite: " + e.Message + "."); }
     }
 
     private int draftAsked;
@@ -917,15 +1362,15 @@ internal sealed class MainForm : Form
         int asked = ++draftAsked; // (only the newest question's answer is shown)
         try
         {
-            await LobbyAsync("");
             string text = await AskAsync(command);
             string list = await AskAsync("deck");
             if (asked == draftAsked) ShowDraft(text, list);
+            await LobbyAsync("");
         }
         catch (Exception e) when (e is SocketException or IOException)
         {
-            heading.Text = "The server did not answer";
-            subheading.Text = e.Message;
+            heading.Text = "No answer";
+            subheading.Text = CardView.Title(e.Message[..1]) + e.Message[1..] + ".";
         }
     }
 
@@ -939,18 +1384,23 @@ internal sealed class MainForm : Form
         bool picking = choices.All(c => c != null);
         Match pick = Regex.Match(text, @"pick (\d+) of 30 \((\w+)\)"), ready = Regex.Match(text, @"deck ready \((\w+), 30 cards\), record (\d+)-(\d+)"),
             over = Regex.Match(text, @"run is over at (\d+)-(\d+)");
+        Match record = ready.Success ? ready : over;
+        int first = ready.Success ? 2 : 1;
 
         deck.Set(ready.Success || pick.Success ? list : "");
-        deckTitle.Text = $"Your deck  {deck.Total}/30";
-        message.Visible = !picking;
+        deckTitle.Text = $"Your deck   {deck.Total}/30";
         for (int i = 0; i < 3; i++)
         {
             picks[i].Visible = picking;
             if (picking) picks[i].Show(choices[i]);
         }
         bool runOpen = picking || ready.Success;
+        board.Visible = record.Success;
+        if (record.Success) board.Set(int.Parse(record.Groups[first].Value), int.Parse(record.Groups[first + 1].Value));
+        message.Visible = ready.Success;
         newRun.Visible = !runOpen;
-        auto.Visible = !ready.Success;
+        newRun.Top = (int)((record.Success ? 474 : 300) * Theme.K);
+        auto.Visible = picking && pick.Success;
         retire.Visible = runOpen;
         play.Enabled = ready.Success;
         draftProgress = ready.Success ? 1f : pick.Success ? (int.Parse(pick.Groups[1].Value) - 1) / 30f : 0f;
@@ -958,43 +1408,71 @@ internal sealed class MainForm : Form
         if (ready.Success)
         {
             heading.Text = $"Your {CardView.Title(ready.Groups[1].Value)} deck is ready";
-            subheading.Text = $"Record {ready.Groups[2].Value} wins, {ready.Groups[3].Value} losses. Three losses end the run.";
-            message.Text = "Press PLAY. Then, in the game:\n\n   1.  Open Hearthstone\n   2.  Click the badge at the top right and choose Casual\n   3.  Pick the deck \"Arena 2014\"\n   4.  Press Play\n\n" +
-                           "You and your friend press Play within 30 seconds of each other.\nOn your own, you get a computer opponent.\n\nThe game always uses your drafted deck, whatever the deck screen shows.";
+            subheading.Text = "Play it until twelve wins or three losses.";
+            message.Text = "Press PLAY. Hearthstone opens and goes straight to your starting hand.";
         }
         else if (picking && pick.Success)
         {
             heading.Text = $"Pick {pick.Groups[1].Value} of 30";
-            subheading.Text = CardView.Title(pick.Groups[2].Value) + ". Click the card you want.";
+            subheading.Text = CardView.Title(pick.Groups[2].Value) + ". Take one of these three cards.";
         }
         else if (picking)
         {
             heading.Text = "Choose your hero";
-            subheading.Text = "Your deck is drafted from this class and the neutral cards.";
+            subheading.Text = "Your cards come from this class and the neutral ones.";
         }
         else if (over.Success)
         {
-            heading.Text = $"Run over: {over.Groups[1].Value} wins, {over.Groups[2].Value} losses";
-            subheading.Text = "That deck is gone. Start a new run to play again.";
-            message.Text = "";
+            heading.Text = over.Groups[1].Value == "12" ? "Twelve wins!" : "This run is over";
+            subheading.Text = "Its deck is gone. Draft a new one to play again.";
         }
         else
         {
             bool error = text.StartsWith("error", StringComparison.OrdinalIgnoreCase);
-            heading.Text = error ? "Something went wrong" : "No run yet";
-            subheading.Text = error ? text.Trim() : "Start a new run: pick a hero, then 30 cards.";
-            message.Text = "";
+            heading.Text = error ? "Something went wrong" : "Draft your deck";
+            subheading.Text = error ? Problem(text) : "Pick a hero, then thirty cards, one of three each time.";
         }
-        Invalidate(new Rectangle(0, 88, ClientSize.Width, 14));
+        draftPage.Invalidate(new Rectangle(0, (int)(70 * Theme.K), ClientSize.Width, (int)(14 * Theme.K)));
     }
 
     // ---------------------------------------------------------------- the game
 
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+
+    // The running game: ours, or the one it opened in its place (its Reconnect button does), or one left from before.
+    private bool GameRuns
+    {
+        get
+        {
+            if (game is { HasExited: false }) return true;
+            foreach (Process p in Process.GetProcessesByName("Hearthstone"))
+                try
+                {
+                    if (!Path.GetDirectoryName(p.MainModule!.FileName)!.Equals(gameDir, StringComparison.OrdinalIgnoreCase)) continue; // (the real one)
+                    if (OtherHome is { Length: > 0 } && !(game != null && p.StartTime > game.ExitTime.AddSeconds(-10))) continue; // (the other test player's)
+                    game = p;
+                    return true;
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { } // not ours to see, or gone
+            return false;
+        }
+    }
+
     private async Task PlayAsync()
     {
+        if (GameRuns) // (a second one with the same player would throw the first one out)
+        {
+            game.Refresh();
+            if (IsIconic(game.MainWindowHandle)) ShowWindow(game.MainWindowHandle, 9);
+            SetForegroundWindow(game.MainWindowHandle);
+            Note("Hearthstone is already open: press Play there for the next match.");
+            return;
+        }
+        play.Enabled = false;
         try
         {
-            play.Enabled = false;
             await SetupGameAsync();
             string profile = Path.Combine(home, "profile-" + PlayerName);
             string appData = Path.Combine(profile, "Roaming"), localAppData = Path.Combine(profile, "Local");
@@ -1010,14 +1488,15 @@ internal sealed class MainForm : Form
             var info = new ProcessStartInfo(Path.Combine(gameDir, "Hearthstone.exe")) { WorkingDirectory = gameDir, UseShellExecute = false };
             info.ArgumentList.Add("-launch");
             info.Environment["HS_LOCAL_SERVER"] = "1";
-            info.Environment["HS_LOCAL_SERVER_HOST"] = hosting ? "127.0.0.1" : draftHost;
-            info.Environment["HS_LOCAL_SERVER_ACCOUNT"] = credential.Length > 0 ? credential : PlayerName; // the plugin logs in with it
+            info.Environment["HS_LOCAL_SERVER_HOST"] = draftHost; // this PC: the server, or this end of the encrypted way to it
+            info.Environment["HS_LOCAL_SERVER_ACCOUNT"] = Credential(ServerKey); // the plugin logs in with it
+            info.Environment["HS_LOCAL_AUTOPLAY"] = "1"; // straight into the queue (AutoStart in the plugin)
             info.Environment["APPDATA"] = appData;
             info.Environment["LOCALAPPDATA"] = localAppData;
-            Process.Start(info);
-            connection.Text = "The game is starting.\nHearthstone, Casual, \"Arena 2014\", Play.";
+            game = Process.Start(info);
+            Note("Hearthstone is starting. It looks for your match by itself.");
         }
-        catch (Exception e) { connection.Text = "Could not start the game: " + e.Message; }
+        catch (Exception e) { Note("Could not start the game: " + e.Message + "."); }
         finally { await Task.Delay(4000); play.Enabled = true; }
     }
 }

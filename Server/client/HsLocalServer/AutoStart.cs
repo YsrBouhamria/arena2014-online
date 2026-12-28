@@ -47,12 +47,12 @@ internal static class AutoStart
         float until = Time.realtimeSinceStartup + 20;
         while (!Ready())
         {
-            if (Time.realtimeSinceStartup > until) { Plugin.Info("auto start: the menu never became ready"); yield break; }
+            if (Time.realtimeSinceStartup > until) { Plugin.Note("auto start: the menu never became ready"); yield break; }
             yield return null;
         }
         CollectionDeck deck = CollectionManager.Get().GetDecks(DeckType.NORMAL_DECK).FirstOrDefault(d => d.Name == DeckName);
-        if (deck == null) { Plugin.Info("auto start: no drafted deck"); yield break; }
-        Plugin.Info("auto start: searching for a match");
+        if (deck == null) { Plugin.Note("auto start: no drafted deck"); yield break; }
+        Plugin.Note("auto start: searching for a match");
         // The Play screen the match returns to: Casual with this deck picked, ready for the next one (not Ranked and its intro).
         Options.SetInRankedPlayMode(false);
         Options.SetFormatType(FormatType.FT_WILD);

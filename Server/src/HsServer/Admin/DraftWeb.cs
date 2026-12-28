@@ -322,7 +322,7 @@ async function sign(create) {
   if (!text.startsWith('ok ')) { $('sub').textContent = text.replace(/^error: /, ''); return; }
   cred = text.slice(3); name = cred.split('.')[0];
   localStorage.setItem('cred', cred); localStorage.setItem('name', name);
-  $('upass').value = ''; go('status'); lobby(/^[A-Z0-9]{5}$/.test(invited) ? 'join ' + invited : '');
+  $('upass').value = ''; go('status'); lobby(/^[A-Z0-9]{5}$/.test(invited) ? 'open ' + invited : '');
 }
 $('sign').onsubmit = e => { e.preventDefault(); sign(false); };
 $('signup').onclick = () => sign(true);
@@ -412,7 +412,7 @@ $('lleave').onclick = () => lobby('leave');
 setInterval(() => { if (!$('lleave').hidden) lobby(''); }, 4000); // see the friend arrive
 go('status');
 const invited = (query.get('lobby') || '').toUpperCase(); // an invite's lobby, once signed in
-lobby(cred && /^[A-Z0-9]{5}$/.test(invited) ? 'join ' + invited : '');
+lobby(cred && /^[A-Z0-9]{5}$/.test(invited) ? 'open ' + invited : '');
 </script></body></html>
 """;
 }

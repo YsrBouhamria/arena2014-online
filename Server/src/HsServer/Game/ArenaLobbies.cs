@@ -11,6 +11,8 @@ internal sealed class ArenaLobbies
 {
     public static readonly ArenaLobbies Shared = new();
     public const int Size = 2;
+    /// <summary>Has this player pressed PLAY, and waits for the other one? (set by the Matchmaker)</summary>
+    public Func<string, bool> Waits = _ => false;
     private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
     private readonly Dictionary<string, string> codeOf = new(StringComparer.OrdinalIgnoreCase); // player -> lobby code
 
@@ -40,6 +42,19 @@ internal sealed class ArenaLobbies
         }
     }
 
+    /// <summary>What an invite does: like Join, but a lobby that is gone (its players left, the server restarted) opens again
+    /// under the same code, so one invite serves two friends for good.</summary>
+    public string Open(string player, string code)
+    {
+        code = (code ?? "").Trim().ToUpperInvariant();
+        if (code.Length != 5 || !code.All(Alphabet.Contains)) return "that is not a lobby code";
+        lock (codeOf)
+        {
+            if (!codeOf.ContainsValue(code)) codeOf[player] = code;
+            return Join(player, code);
+        }
+    }
+
     public void Leave(string player) { lock (codeOf) codeOf.Remove(player); }
 
     public string CodeOf(string player) { lock (codeOf) return player != null && codeOf.TryGetValue(player, out string code) ? code : null; }
@@ -51,10 +66,12 @@ internal sealed class ArenaLobbies
     {
         string code = CodeOf(player);
         if (code == null) return "no lobby. Create one, or join with a friend's code.";
-        var members = Members(code);
+        List<string> members = Members(code).ToList();
+        string early = members.Find(m => !m.Equals(player, StringComparison.OrdinalIgnoreCase) && Waits(m));
         return members.Count < Size
             ? $"lobby {code}: waiting for a friend to join with this code"
-            : $"lobby {code}: {string.Join(" and ", members)}. You are matched with each other when both have pressed PLAY.";
+            : $"lobby {code}: {string.Join(" and ", members)}. " + (early != null ? $"{early} has pressed PLAY and waits for you."
+                : "You are matched with each other when both have pressed PLAY.");
     }
 }
 
@@ -99,7 +116,7 @@ internal sealed class PairQueue<T> where T : class
         lock (waiting) return waiting.RemoveAll(p => p.Item == item) > 0;
     }
 
-    public bool Has(T item) { lock (waiting) return waiting.Exists(p => p.Item == item); }
+    public bool Has(Func<T, bool> match) { lock (waiting) return waiting.Exists(p => match(p.Item)); }
 
     public void RemoveWhere(Func<T, bool> match)
     {

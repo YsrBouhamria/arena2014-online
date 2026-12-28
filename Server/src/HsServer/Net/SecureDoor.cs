@@ -28,6 +28,7 @@ internal sealed class SecureDoor
     public readonly Dictionary<string, Func<Stream, IPAddress, string, Task>> Services = new();
     public Func<Stream, string, Task> Setup;
     public int Port { get; }
+    public bool Listening { get; private set; }
     /// <summary>SHA-256 of the certificate's public key, base64 (what curl --pinnedpubkey takes).</summary>
     public string Pin { get; }
     private readonly X509Certificate2 certificate;
@@ -61,6 +62,7 @@ internal sealed class SecureDoor
             Log.Error("door", $"port {Port} unavailable ({e.Message}): nobody else can join this server");
             return;
         }
+        Listening = true;
         Log.Info("door", $"encrypted port {address}:{Port}");
         try
         {

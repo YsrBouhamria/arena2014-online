@@ -226,6 +226,7 @@ internal static class Program
         }
         var allocations = new Game.GameAllocations();
         var matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver, accounts.Ratings, Path.Combine(StateDir(root), "games"));
+        Game.ArenaLobbies.Shared.Waits = matchmaker.Waits;
         if (gameOptions.UseEngine) matchmaker.Restore(cards, accounts); // two-player games a stopped server left behind
         var context = new LobbyContext
         {

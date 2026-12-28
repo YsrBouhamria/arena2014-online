@@ -31,6 +31,15 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         Assert.Null(lobbies.CodeOf("Ann"));
         Assert.Null(lobbies.Join("Cid", code));                            // the free place can be taken
         Assert.NotEqual(code, lobbies.Create("Cid"));                      // creating a lobby leaves the old one
+        var invited = new ArenaLobbies();                                  // an invite's code, after a restart
+        Assert.Null(invited.Open("Bob", code));
+        Assert.Null(invited.Open("Ann", code));
+        Assert.Equal(2, invited.Members(code).Count);
+        invited.Waits = who => who == "Bob";
+        Assert.Contains("Bob has pressed PLAY and waits for you", invited.Status("Ann"));
+        Assert.Contains("matched with each other", invited.Status("Bob"));
+        Assert.Equal("that lobby is full", invited.Open("Cid", code));
+        Assert.Equal("that is not a lobby code", invited.Open("Cid", "AB\t01"));
         Assert.Equal(new[] { "Bob" }, lobbies.Members(code));
     }
 

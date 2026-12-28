@@ -26,7 +26,8 @@ internal static class LocalRun
         }
         Stop(root, stateFile); // a previous run would hold the port and the plugin DLL
 
-        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == 1119))
+        // (127.0.0.2 and up are the launcher's ends of encrypted connections to other hosts: not in the way)
+        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == 1119 && !(System.Net.IPAddress.IsLoopback(e.Address) && !e.Address.Equals(System.Net.IPAddress.Loopback))))
         {
             Console.Error.WriteLine("Port 1119 is already in use — is another server running? Close it and try again.");
             return 1;
@@ -55,6 +56,8 @@ internal static class LocalRun
         if (host >= 0 && host + 1 < args.Length) serveArgs.AddRange(new[] { "--host", args[host + 1] });
         if (args.Contains("--login")) serveArgs.Add("--login");
         if (args.Contains("--door")) serveArgs.Add("--door");
+        int stateAt = Array.IndexOf(args, "--state");
+        if (stateAt >= 0 && stateAt + 1 < args.Length) serveArgs.AddRange(new[] { "--state", args[stateAt + 1] });
         int autoplay = Array.IndexOf(args, "--autoplay");
         if (autoplay >= 0 && autoplay + 1 < args.Length) serveArgs.AddRange(new[] { "--autoplay", args[autoplay + 1] });
         return Program.Serve(serveArgs.ToArray());

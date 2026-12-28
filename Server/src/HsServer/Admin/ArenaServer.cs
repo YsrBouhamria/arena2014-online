@@ -66,7 +66,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         if (words[0].Equals("ladder", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Ladder();
         // what an invite needs: the encrypted port and its key's fingerprint ('-' and '_' for '+' and '/')
         if (words[0].Equals("door", StringComparison.OrdinalIgnoreCase))
-            return Door == null ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
+            return Door is not { Listening: true } ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
         if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
         args.Add(name);
@@ -75,7 +75,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         return text;
     }
 
-    // lobby | lobby create | lobby join CODE | lobby leave (Game/ArenaLobbies.cs)
+    // lobby | lobby create | lobby join CODE | lobby open CODE | lobby leave (Game/ArenaLobbies.cs)
     private static string Lobby(string name, string[] words)
     {
         var lobbies = Game.ArenaLobbies.Shared;
@@ -85,11 +85,14 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
             case "join":
                 if (lobbies.Join(name, words.Length > 2 ? words[2] : "") is string problem) return "error: " + problem;
                 break;
+            case "open":
+                if (lobbies.Open(name, words.Length > 2 ? words[2] : "") is string why) return "error: " + why;
+                break;
             case "leave": lobbies.Leave(name); break;
             case "status": break;
             default: return "error: unknown lobby command";
         }
-        Log.Info("arena", $"{name}: {string.Join(' ', words)} -> {lobbies.Status(name)}");
+        if (words.Length > 1) Log.Info("arena", $"{name}: {string.Join(' ', words)} -> {lobbies.Status(name)}"); // (not every look)
         return lobbies.Status(name);
     }
 

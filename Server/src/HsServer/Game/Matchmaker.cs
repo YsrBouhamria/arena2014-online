@@ -79,6 +79,8 @@ internal sealed class Matchmaker(
         _ = Task.Run(() => WaitAsync(me, lobby));
     }
 
+    internal bool Waits(string player) => waiting.Has(w => w.Session.Open && player.Equals(w.Queued.Player?.Name, StringComparison.OrdinalIgnoreCase));
+
     private const int FriendWaitSeconds = 30;
     private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, DateTime Since);
     private readonly PairQueue<Waiting> waiting = new();
@@ -113,7 +115,7 @@ internal sealed class Matchmaker(
                 }
                 if (lobby != null)
                 {
-                    if (me.Session.Open && waiting.Has(me)) continue;
+                    if (me.Session.Open && waiting.Has(w => w == me)) continue;
                     waiting.Remove(me);
                     return;
                 }

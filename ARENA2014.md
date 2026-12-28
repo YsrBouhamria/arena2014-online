@@ -8,22 +8,32 @@ What it adds:
 - **Arena draft** from the 2014 card pool (Vanilla, Naxxramas, Goblins vs Gnomes): hero, 30 picks, 12 wins or 3 losses
   ends the run and deletes the deck (`Lobby/ArenaDrafts.cs`).
 - **1v1 matches** between two real players on one server, random first player (`Game/PvpGame.cs`, `Sabber/PvpEngineGame.cs`).
-- **Windows launcher** (`Launcher/`): host or join, draft with card pictures, start the game. Hosting works on a LAN,
-  a VPN, or over the internet (public address, router ports via UPnP or forwarded by hand).
-- **Mac players** join with one Terminal line served by the host and draft in the browser (`Admin/DraftWeb.cs`, port 1124).
+- **Windows launcher** (`Launcher/`): one file. Host a game (over the internet, on a home or private network, or for this
+  PC only) or paste a friend's invite, draft with card pictures, press PLAY. The server inside brings its own .NET.
+- **One invite**: "Invite a friend" copies `arena2014://ADDRESS:1125/KEY/LOBBY`. The friend's launcher takes it from the
+  clipboard, connects, and is in the same lobby. An invite goes on working after a server restart, as long as the host's address stays the same.
+- **PLAY goes straight to the starting hand** (`client/HsLocalServer/AutoStart.cs`): the game opens and queues the
+  drafted deck by itself (`HS_LOCAL_AUTOPLAY=1`), or goes back into a match that is still running.
+- **Encrypted connection** (`Net/SecureDoor.cs`, `Launcher/Tunnel.cs`): all the server's ports listen on this PC only.
+  Other PCs come in through one TLS port, 1125. Its certificate is made at the first start and kept as `door.pfx` in the state
+  folder; the invite carries the SHA-256 of its public key, and a launcher sends nothing to a server with another key.
+  The game client itself only speaks unencrypted, so it talks to 127.0.0.2 (the launcher's end), and the launcher must stay open while playing.
+  Whoever copies `door.pfx` can pose as that server; delete it and restart for a new key (and send new invites).
+- **Mac players** paste one Terminal line (launcher: Menu) that sets up the game copy and the same encrypted tunnel (a
+  small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`).
 
 - **Friendly lobbies** (`Game/ArenaLobbies.cs`): one player creates a lobby and shares its 5-character code; the two
-  players in a lobby are only matched with each other and wait for each other without a time limit. Players outside a
+  players in a lobby are only matched with each other and wait for each other without a time limit, also before the friend has joined. Players outside a
   lobby use the open queue (see Ratings; the computer after 30 seconds alone).
 
 - **Accounts with a password** (`Lobby/Logins.cs`): a server that is open to the network (`--host <address>`, or
   `--login` on this PC) asks every player to sign in. A name is registered with a password (8+ characters, stored as a
   salted PBKDF2 hash in the account's `auth.json`), at most 5 new names an hour from one address; signing in gives a credential `Name.expiry.signature`, valid 30 days,
   that the lobby logon, the draft port, the web page and the shop all check. Five wrong passwords lock a name for a
-  minute, and 30 in ten minutes lock out the address. The launcher's Password button changes a password; for a forgotten
+  minute, and 30 in ten minutes lock out the address. "Change password" in the launcher's menu changes it; for a forgotten
   one, whoever runs the server types `account password <name>` in its window and passes on the new one. Either way the
   old credentials stop working. A server for this PC only (`--host 127.0.0.1`) still takes bare names.
-  Nothing is encrypted on the wire yet (TLS comes with hosting): use a password you use nowhere else.
+  The launcher keeps the credential, not the password, encrypted for the Windows user (DPAPI), one per server.
 
 Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
 covers lobbies, the waiting queue, two bot clients playing a whole two-player game over the network (no game client
@@ -32,7 +42,7 @@ of the original project's tests fail: they need its author's private recordings,
 
 - **Ratings** (`Lobby/Ratings.cs`): a game between two players from the open queue moves both Elo ratings by the same
   amount (start 1000, K 32; `rating.json` in the account folder). Friendly lobby games and games against the computer
-  are not rated; a player alone in a lobby is in the open queue. The draft commands `rating` and `ladder` (best ten)
+  are not rated. The draft commands `rating` and `ladder` (best ten)
   show them on the web page and in the launcher. The queue pairs the nearest ratings first and accepts a wider gap the longer a player waits.
 
 - **Turn timer and reconnect** (`Game/PvpGame.cs`): a two-player game from the queue or a lobby times each turn like the
@@ -44,16 +54,17 @@ of the original project's tests fail: they need its author's private recordings,
 
 - **Server restarts** (`Game/GameJournal.cs`): every move of a two-player game is written to `games/` in the state folder,
   and a restarted server plays the unfinished games back to where they were. The players see "You are currently offline":
-  Reconnect closes the game, opens it again and puts them back on the board (Windows; on a Mac, quit the game and run the
-  Terminal line again within 120 seconds). Pressed before the server is up again, it ends at a "Closed" page: press PLAY in
+  Reconnect closes the game, opens it again and puts them back on the board (Windows; on a Mac, quit the game and press
+  Return in the Terminal window within 120 seconds). Pressed before the server is up again, it ends at a "Closed" page: press PLAY in
   the launcher. If neither is back within 120 seconds the
-  game ends without a result.
+  game ends without a result. The launcher starts a server that stopped by itself again.
 
-Planned for the public service, not built yet: TLS and hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
+Planned for the public service, not built yet: hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
 
-Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.
+Ports: 1125 is the only one to forward (TCP). On this PC only: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft,
+1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network, `--door` on this PC only.
 `--state <folder>` keeps accounts, runs and games in another folder (for a second or a test server); `--lobby-port`,
-`--game-port`, `--draft-port`, `--web-port`, `--shop-port` and `--admin-port` move those ports.
+`--game-port`, `--door-port`, `--draft-port`, `--web-port`, `--shop-port` and `--admin-port` move those ports.
 
 Building the launcher: `Launcher/package.sh` (Git Bash) makes `Arena2014-build/Arena2014.exe` with the server and the client
 plugin inside. Close the launcher, the server and the game first.
@@ -61,4 +72,8 @@ plugin inside. Close the launcher, the server and the game first.
 Not in this repository, by design: Hearthstone itself, the card database exported from your own game, accounts and run
 state, logs, and any built program. `setup.bat` builds those from your own installed game.
 
-Known gaps: run rewards are empty, passwords and credentials travel unencrypted, and the game client writes its credential into its own BepInEx log. The Mac path and internet hosting are untested.
+Trying the launcher: `ARENA2014_HOME=<folder>` gives it its own settings and accounts (two of them on one PC can host and
+join each other), `ARENA2014_DEMO=pick|hero|ready` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling.
+
+Known gaps: run rewards are empty. The Mac setup is tested only as far as Windows allows (the download, the key check and
+the tunnel, not the game), and hosting over the internet has not been tried with a real router yet.
