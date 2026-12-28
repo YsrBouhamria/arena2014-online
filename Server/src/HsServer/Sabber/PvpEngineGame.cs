@@ -206,7 +206,13 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     private void MulliganTimeOut()
     {
         foreach (Seat s in seats)
-            if (s.Open is var (id, choice) && choice.ChoiceType == ChoiceType.MULLIGAN) Choose(s.Id, id, choice.Choices.ToList());
+            if (s.Open is var (id, choice) && choice.ChoiceType == ChoiceType.MULLIGAN)
+            {
+                // 0 s, and before anything else: the client leaves the mulligan by itself only on this (MulliganManager.
+                // OnMulliganTimerUpdate); without it both clients stayed on the starting hand (seen 2026-12-28). Turn 0: never kept for later
+                s.Outbox.Add(new TurnTimer { Seconds = 0, Turn = 0, Show = true });
+                Choose(s.Id, id, choice.Choices.ToList());
+            }
     }
 
     private void Concede(int seat)

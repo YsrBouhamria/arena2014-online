@@ -211,6 +211,19 @@ internal sealed class Matchmaker(
         });
     }
 
+    /// <summary>The matchmaking BnetGameType as the PegasusShared.GameType of the player records and the rejoin offer
+    /// (practice = GT_VS_AI). The two number differently: casual wild, 31, offered as it is was a Mercenaries type to the
+    /// client, which then waited for Mercenaries data instead of rejoining (real client, 2026-12-28).</summary>
+    internal static int ClientGameType(long bnetGameType) => bnetGameType switch
+    {
+        2 or 30 => (int)PegasusShared.GameType.GT_RANKED,
+        10 or 31 => (int)PegasusShared.GameType.GT_CASUAL,
+        16 => (int)PegasusShared.GameType.GT_TAVERNBRAWL,
+        17 => (int)PegasusShared.GameType.GT_TB_1P_VS_AI,
+        18 => (int)PegasusShared.GameType.GT_TB_2P_COOP,
+        _ => (int)PegasusShared.GameType.GT_VS_AI,
+    };
+
     /// <summary>
     /// A4: the login's DisconnectedGame for the player's unfinished engine game. The client builds its game-server info
     /// from it (NetCache.OnDisconnectedGame: address, port, game handle, client handle, password, scenario, game type,
@@ -223,7 +236,7 @@ internal sealed class Matchmaker(
         return new PegasusShared.GameConnectionInfo
         {
             Address = Program.PublicHost, Port = gamePort, GameHandle = game.GameHandle, ClientHandle = game.ClientHandle,
-            AuroraPassword = game.Password, Scenario = (int)game.Scenario, GameType = (PegasusShared.GameType)game.GameType,
+            AuroraPassword = game.Password, Scenario = (int)game.Scenario, GameType = (PegasusShared.GameType)ClientGameType(game.GameType),
             FormatType = PegasusShared.FormatType.FT_WILD, Version = "hsserver",
         };
     }

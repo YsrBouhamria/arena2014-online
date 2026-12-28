@@ -24,6 +24,15 @@ internal static class Program
 
 internal static class Theme
 {
+    // The keyboard's place, clear on the dark and on the gold buttons (the system's dotted line was lost on both).
+    public static void Focus(Graphics g, Rectangle r)
+    {
+        r.Inflate(-5, -5);
+        using (var dark = new Pen(Color.Black, 3f)) g.DrawRectangle(dark, r);
+        using var light = new Pen(Color.White, 1f);
+        g.DrawRectangle(light, r);
+    }
+
     public static readonly Color Back = Color.FromArgb(22, 18, 15), Back2 = Color.FromArgb(46, 34, 24), Panel = Color.FromArgb(38, 31, 25),
         Field = Color.FromArgb(58, 48, 39), Gold = Color.FromArgb(240, 196, 92), GoldDark = Color.FromArgb(176, 132, 44),
         Ink = Color.FromArgb(240, 232, 218), Dim = Color.FromArgb(168, 156, 140), Line = Color.FromArgb(84, 70, 56), Mana = Color.FromArgb(46, 110, 214);
@@ -51,16 +60,18 @@ internal static class Theme
 }
 
 /// <summary>A rounded button: gold (primary), outlined, or a selectable tile (Selected).</summary>
-internal sealed class RoundButton : Control
+internal sealed class RoundButton : Button // (a real button: keyboard and screen readers can use it)
 {
     public bool Primary, Selected;
-    public string Caption = "", Detail = "";
-    public float Size = 11f;
+    [System.ComponentModel.DefaultValue("")] public string Caption { get => Text; set => Text = value; }
+    [System.ComponentModel.DefaultValue("")] public string Detail { get => AccessibleDescription ?? ""; set => AccessibleDescription = value; }
+    public new float Size = 11f;
     private bool hover, down;
 
     public RoundButton()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.Opaque, false);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         MouseEnter += (_, _) => { hover = true; Invalidate(); };
@@ -94,6 +105,7 @@ internal sealed class RoundButton : Control
             g.DrawString(Caption, font, brush, new RectangleF(r.X, r.Y + 8, r.Width, r.Height / 2), centre);
             g.DrawString(Detail, small, dim, new RectangleF(r.X + 8, r.Y + r.Height / 2, r.Width - 16, r.Height / 2 - 6), centre);
         }
+        if (Focused && ShowFocusCues) Theme.Focus(g, ClientRectangle);
     }
 }
 
@@ -182,7 +194,7 @@ internal sealed class DeckList : Control
 }
 
 /// <summary>One draft choice: the card's picture (HearthstoneJSON's public image service), or a drawn text card until it loads.</summary>
-internal sealed class CardView : Control
+internal sealed class CardView : Button
 {
     private string name = "", meta = "", rules = "", stats = "", cost = "";
     private Color rarity = Color.Gray;
@@ -195,6 +207,7 @@ internal sealed class CardView : Control
     public CardView()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.Opaque, false);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         MouseEnter += (_, _) => { hover = true; Invalidate(); };
@@ -225,6 +238,7 @@ internal sealed class CardView : Control
                 "LEGENDARY" => Color.FromArgb(255, 150, 40), _ => Color.FromArgb(200, 200, 200),
             };
         }
+        AccessibleName = $"{name} {meta} {rules}".Trim();
         Invalidate();
     }
 
@@ -264,6 +278,7 @@ internal sealed class CardView : Control
                 g.FillPath(glow, halo);
             }
             g.DrawImage(picture, (Width - w) / 2, (Height - h) / 2, w, h);
+            if (Focused && ShowFocusCues) Theme.Focus(g, ClientRectangle);
             return;
         }
         var area = new RectangleF(8, 8, Width - 16, Height - 16);
@@ -346,6 +361,7 @@ internal sealed class MainForm : Form
 
         BuildConnectPage();
         BuildDraftPage();
+        AcceptButton = connect;
         Controls.Add(connectPage);
         Controls.Add(draftPage);
 
@@ -491,6 +507,7 @@ internal sealed class MainForm : Form
         lobbyLeave.Click += async (_, _) => await LobbyAsync("leave");
         lobbyTimer.Tick += async (_, _) => { if (draftPage.Visible && lobbyLeave.Visible) await LobbyAsync(""); }; // see the friend arrive
         lobbyTimer.Start();
+        Activated += async (_, _) => { if (draftPage.Visible && play.Enabled) await DraftAsync("status"); }; // back from a game: its record and rating
         draftPage.Controls.AddRange(new Control[] { lobbyStatus, lobbyCreate, lobbyCode, lobbyJoin, lobbyLeave });
 
         play.SetBounds(32, 548, 260, 68);
@@ -842,20 +859,22 @@ internal sealed class MainForm : Form
     {
         using var form = new Form
         {
-            Text = "Change password", ClientSize = new Size(320, 178), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = BackColor, ForeColor = Theme.Ink, Font = Font,
+            Text = "Change password", ClientSize = new Size(320, 206), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Back, ForeColor = Theme.Ink, Font = Font,
         };
-        TextBox old = new() { UseSystemPasswordChar = true, MaxLength = 100, PlaceholderText = "Password now", AccessibleName = "Password now" },
-            fresh = new() { UseSystemPasswordChar = true, MaxLength = 100, PlaceholderText = "New password (8 or more characters)", AccessibleName = "New password" };
+        TextBox old = new() { UseSystemPasswordChar = true, MaxLength = 100, AccessibleName = "Password now" },
+            fresh = new() { UseSystemPasswordChar = true, MaxLength = 100, AccessibleName = "New password, 8 or more characters" };
         Field(old);
         Field(fresh);
-        old.SetBounds(20, 20, 280, 30);
-        fresh.SetBounds(20, 60, 280, 30);
-        var ok = new Button { Text = "Change", DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat };
-        ok.SetBounds(110, 120, 90, 34);
-        cancel.SetBounds(210, 120, 90, 34);
-        form.Controls.AddRange(new Control[] { old, fresh, ok, cancel });
+        old.SetBounds(20, 34, 280, 30);
+        fresh.SetBounds(20, 98, 280, 30);
+        // (labels, not placeholders: a focused box hides its placeholder)
+        Label Over(string text, int y) => new() { Text = text, ForeColor = Theme.Dim, Location = new Point(18, y), AutoSize = true };
+        var ok = new RoundButton { Caption = "Change", DialogResult = DialogResult.OK, Primary = true };
+        var cancel = new RoundButton { Caption = "Cancel", DialogResult = DialogResult.Cancel };
+        ok.SetBounds(110, 150, 90, 34);
+        cancel.SetBounds(210, 150, 90, 34);
+        form.Controls.AddRange(new Control[] { Over("Password now", 12), old, Over("New password (8 or more characters)", 76), fresh, ok, cancel });
         form.AcceptButton = ok;
         form.CancelButton = cancel;
         if (form.ShowDialog(this) != DialogResult.OK) return;
@@ -890,15 +909,18 @@ internal sealed class MainForm : Form
         lobbyLeave.Visible = inLobby;
     }
 
+    private int draftAsked;
+
     private async Task DraftAsync(string command)
     {
         if (draftHost == null) return;
+        int asked = ++draftAsked; // (only the newest question's answer is shown)
         try
         {
             await LobbyAsync("");
             string text = await AskAsync(command);
             string list = await AskAsync("deck");
-            ShowDraft(text, list);
+            if (asked == draftAsked) ShowDraft(text, list);
         }
         catch (Exception e) when (e is SocketException or IOException)
         {
@@ -937,7 +959,7 @@ internal sealed class MainForm : Form
         {
             heading.Text = $"Your {CardView.Title(ready.Groups[1].Value)} deck is ready";
             subheading.Text = $"Record {ready.Groups[2].Value} wins, {ready.Groups[3].Value} losses. Three losses end the run.";
-            message.Text = "Press PLAY. Then, in the game:\n\n   1.  Open Play\n   2.  Switch the format to Wild\n   3.  Pick the deck \"Arena 2014\"\n   4.  Choose Casual and press Play\n\n" +
+            message.Text = "Press PLAY. Then, in the game:\n\n   1.  Open Hearthstone\n   2.  Click the badge at the top right and choose Casual\n   3.  Pick the deck \"Arena 2014\"\n   4.  Press Play\n\n" +
                            "You and your friend press Play within 30 seconds of each other.\nOn your own, you get a computer opponent.\n\nThe game always uses your drafted deck, whatever the deck screen shows.";
         }
         else if (picking && pick.Success)
@@ -993,7 +1015,7 @@ internal sealed class MainForm : Form
             info.Environment["APPDATA"] = appData;
             info.Environment["LOCALAPPDATA"] = localAppData;
             Process.Start(info);
-            connection.Text = "The game is starting.\nPlay, Wild, \"Arena 2014\", Casual.";
+            connection.Text = "The game is starting.\nHearthstone, Casual, \"Arena 2014\", Play.";
         }
         catch (Exception e) { connection.Text = "Could not start the game: " + e.Message; }
         finally { await Task.Delay(4000); play.Enabled = true; }

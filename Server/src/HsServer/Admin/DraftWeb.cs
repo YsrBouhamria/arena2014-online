@@ -289,7 +289,7 @@ function show(text, list) {
   } else if (ready) {
     $('head').textContent = 'Your ' + title(ready[1]) + ' deck is ready';
     $('sub').textContent = 'Record ' + ready[2] + ' wins, ' + ready[3] + ' losses. Three losses end the run.';
-    msg = 'In the game:\n\n   1.  Open Play\n   2.  Switch the format to Wild\n   3.  Pick the deck "Arena 2014"\n   4.  Choose Casual and press Play\n\n' +
+    msg = 'In the game:\n\n   1.  Open Hearthstone\n   2.  Click the badge at the top right and choose Casual\n   3.  Pick the deck "Arena 2014"\n   4.  Press Play\n\n' +
           'You and your friend press Play within 30 seconds of each other.\nOn your own, you get a computer opponent.\n\n' +
           'The game always uses your drafted deck, whatever the deck screen shows.\nIf the deck is not there yet, close the game and open "Arena 2014" on your Desktop again.';
   } else if (picking && pick) {

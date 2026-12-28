@@ -48,6 +48,7 @@ Players are accounts: `default` is made at the first login; make, pick and remov
 | `account delete <name> now` | Delete for good at once |
 | `account restore <name>` | Bring back a deleted account within its 24 hours |
 | `account info <name>` | = `show <name>` |
+| `account password <name>` | Sets a new random password and shows it (for a player who forgot theirs); their old sign-ins stop working |
 
 Names: letters, digits, `-` and `_`, up to 24. The active account is in `Server/state/accounts/active.txt`; deleted ones wait in
 `Server/state/accounts-deleted/`.

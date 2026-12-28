@@ -15,7 +15,10 @@ namespace HsServer.Tests;
 public class PvpTimerTests(ITestOutputHelper output)
 {
     private enum Kind { Plays, Idle, DropsAndReturns, ReturnsBeforeDropping, DropsForGood, NeverComes, LeavesBeforeTheStart, ComesLate }
-    private sealed record Seen(bool Over, bool Rope, int Choices, List<int> Ropes = null!);
+    private sealed record Seen(bool Over, bool Rope, int Choices, List<int> Ropes = null!)
+    {
+        public List<int> Mulligan = new(); // the timers seen while this player had the starting hand to answer
+    }
 
     [Fact]
     public async Task A_player_who_never_answers_is_timed_out_turn_after_turn()
@@ -27,6 +30,9 @@ public class PvpTimerTests(ITestOutputHelper output)
         Assert.NotEqual(won[0], won[1]);
         // 19 seconds of rope at the end of the first turn; after a turn nobody touched, the next one is 7 seconds in all
         Assert.Equal(19, seen[1].Ropes[0]);
+        // the starting hand: a countdown, then the 0 that makes the client go on (only for the one who did not answer)
+        Assert.Equal(new[] { 20, 0 }, seen[1].Mulligan);
+        Assert.Empty(seen[0].Mulligan);
         Assert.True(seen[1].Ropes.Count > 2);
         Assert.All(seen[1].Ropes.Skip(1), s => Assert.Equal(RopeClock.IdleFuseSeconds, s));
     }
@@ -159,10 +165,13 @@ public class PvpTimerTests(ITestOutputHelper output)
             if (kind == Kind.LeavesBeforeTheStart) return new Seen(false, false, 0, ropes); // connected, but gone before asking for the game
             await Write(s, new GetGameState());
             int choices = 0;
-            bool over = false, rope = false, myTurn = false;
+            bool over = false, rope = false, myTurn = false, answered = false;
+            var mulligan = new List<int>();
             while (!over)
             {
                 IProtoBuf packet = await Read(s, ct);
+                if (packet is EntitiesChosen chosen && chosen.PlayerId == seat) answered = true;
+                if (packet is TurnTimer early && !answered) mulligan.Add(early.Seconds);
                 if (packet is AllOptions) myTurn = true;
                 else if (packet is TurnTimer { Show: true } && !myTurn) { rope = true; continue; }
                 if (packet is PowerHistory history)
@@ -191,7 +200,7 @@ public class PvpTimerTests(ITestOutputHelper output)
                     await Write(s, new ChooseOption { Id = options.Id, Index = 0, Target = 0, SubOption = -1, Position = 0 });
                 }
             }
-            return new Seen(over, rope, choices, ropes);
+            return new Seen(over, rope, choices, ropes) { Mulligan = mulligan };
         }
         finally { tcp.Dispose(); }
     }

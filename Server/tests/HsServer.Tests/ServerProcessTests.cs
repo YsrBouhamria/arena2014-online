@@ -83,16 +83,17 @@ public class ServerProcessTests(ITestOutputHelper output)
             var offered = await again.UnfinishedAsync(ct);
             Assert.NotNull(offered);
             Assert.Equal((a.Handle, a.Password, server.GamePort), (offered.GameHandle, offered.AuroraPassword, offered.Port));
+            Assert.Equal(PegasusShared.GameType.GT_RANKED, offered.GameType); // the queue's 30, in the client's own numbering
 
             bool[] won = await Task.WhenAll(PlayAsync(a, seatA, ct), PlayAsync(b, 3 - seatA, ct));
             Assert.NotEqual(won[0], won[1]);
             (string winner, string loser) = won[0] ? (ann, bob) : (bob, ann);
             await server.WaitForLogAsync("two-player game over", ct);
-            while (!(await server.AskAsync(loser, "status")).Contains("record 0-1")) await Task.Delay(100, ct);
-            Assert.Contains("record 1-0", await server.AskAsync(winner, "status"));
+            foreach (var (who, record) in new[] { (loser, "record 0-1"), (winner, "record 1-0") }) // (written one after the other)
+                while (!(await server.AskAsync(who, "status")).Contains(record)) await Task.Delay(100, ct);
+            Assert.Empty(Directory.GetFiles(Path.Combine(state, "games")));
             Assert.StartsWith("rating 1016: 1 won of 1", await server.AskAsync(winner, "rating"));
             Assert.StartsWith("rating 984: 0 won of 1", await server.AskAsync(loser, "rating"));
-            Assert.Empty(Directory.GetFiles(Path.Combine(state, "games")));
             Assert.Null(await again.UnfinishedAsync(ct));
             foreach (string secret in new[] { ann, bob, bob1, Server.Password, "test-password-2", "test-password-3" }) Assert.DoesNotContain(secret, server.AllLogs);
         }

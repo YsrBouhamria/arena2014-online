@@ -43,6 +43,8 @@ public sealed class Plugin : BaseUnityPlugin
             harmony.Patch(AccessTools.Method(fetcher, method), prefix: new HarmonyMethod(typeof(Plugin), nameof(TokenPrefix)));
         harmony.Patch(AccessTools.Method(AccessTools.TypeByName("Network"), "CreateConnectionOptions"),
             prefix: new HarmonyMethod(typeof(Plugin), nameof(ConnectionPrefix)));
+        harmony.Patch(AccessTools.Method(AccessTools.TypeByName("ReconnectHelperDialog"), "OnReconnectButtonPressed"),
+            prefix: new HarmonyMethod(typeof(Plugin), nameof(ReconnectPrefix)));
 
         // The splash screen subscribes to OnLoginCompleted after a fast local login may already have fired it.
         Type queueIterator = null;
@@ -135,6 +137,26 @@ public sealed class Plugin : BaseUnityPlugin
         Set(value, "UseSSL", false);
         Set(value, "AuthToken", Token);
         __result = value;
+        return false;
+    }
+
+    // The error screen shown when the server is away switches the client's networking off (FatalErrorScene -> Network.AppAbort)
+    // and never reads a reply, so its Reconnect button logged in and then waited for ever (2026-12-28). From that screen the
+    // button closes the game and opens it again; the login then puts the player back in the unfinished match. (The client's
+    // own HearthstoneApplication.Reset was tried: it keeps old rejoin state and hangs at "Resuming...".)
+    private static bool ReconnectPrefix()
+    {
+        if ((bool)AccessTools.Field(AccessTools.TypeByName("Network"), "s_running").GetValue(null)) return true;
+        // The mod loader marks its process so that children start without it; the new game needs it.
+        foreach (string mark in new[] { "DOORSTOP_DISABLE", "DOORSTOP_DISALBE", "DOORSTOP_INITIALIZED" })
+            Environment.SetEnvironmentVariable(mark, null);
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Paths.ExecutablePath, "-launch") // (without it the client quits)
+                { WorkingDirectory = Paths.GameRootPath, UseShellExecute = false });
+        }
+        catch (Exception e) { log.LogError("could not open the game again: " + e.Message); return true; }
+        UnityEngine.Application.Quit();
         return false;
     }
 

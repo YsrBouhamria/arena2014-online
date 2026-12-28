@@ -40,6 +40,7 @@ internal sealed class PvpGame(EngineSetup setup)
     private readonly DateTime?[] leftAt = new DateTime?[2];
     private readonly List<TurnTimer> timers = new(); // rope packets to send, to both players
     private DateTime? mulliganEnds;
+    private bool mulliganRope;
 
     private DateTime startBy;
     private int open;
@@ -261,6 +262,11 @@ internal sealed class PvpGame(EngineSetup setup)
         if (game.InMulligan)
         {
             mulliganEnds ??= now + MulliganTime;
+            if (!mulliganRope && now >= mulliganEnds - TimeSpan.FromSeconds(RopeClock.RopeCapSeconds))
+            {
+                mulliganRope = true; // (the client shows it only to a player who is still choosing, and not during the intro)
+                timers.Add(new TurnTimer { Seconds = RopeClock.RopeCapSeconds, Turn = 0, Show = true });
+            }
             if (now < mulliganEnds) return;
             Log.Info(id, "mulligan out of time: unanswered hands are kept");
             Do(new("mulligan"));

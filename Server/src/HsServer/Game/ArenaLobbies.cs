@@ -50,7 +50,7 @@ internal sealed class ArenaLobbies
     public string Status(string player)
     {
         string code = CodeOf(player);
-        if (code == null) return "no lobby. Create one and send the code to a friend, or join with a friend's code.";
+        if (code == null) return "no lobby. Create one, or join with a friend's code.";
         var members = Members(code);
         return members.Count < Size
             ? $"lobby {code}: waiting for a friend to join with this code"

@@ -237,17 +237,6 @@ internal static class Program
             GrantedWings = Lobby.AdventureWings.All(dbfDir),
         };
 
-        // PlayerRecords keep PegasusShared.GameType: the matchmaking BnetGameType mapped (practice = GT_VS_AI)
-        static int RecordGameType(long bnetGameType) => bnetGameType switch
-        {
-            2 or 30 => (int)PegasusShared.GameType.GT_RANKED,
-            10 or 31 => (int)PegasusShared.GameType.GT_CASUAL,
-            16 => (int)PegasusShared.GameType.GT_TAVERNBRAWL,
-            17 => (int)PegasusShared.GameType.GT_TB_1P_VS_AI,
-            18 => (int)PegasusShared.GameType.GT_TB_2P_COOP,
-            _ => (int)PegasusShared.GameType.GT_VS_AI,
-        };
-
         // C4: after an engine game, its reward-track XP and quest progress (live: 614 + 617 with the game's and the completed
         // quests' XP, then 601 with the quests' progress)
         async Task GameOver(Game.QueueRequest queued, Game.GameOutcome outcome)
@@ -280,7 +269,7 @@ internal static class Program
             if (data.Quests != null) changes.AddRange(data.Quests.Rewards(queued.Player, completed, data.RewardTracks)); // event chains' reward lists
             // C4: the win / loss records (live: the hero's and the type's total, then the whole list, 270)
             if (outcome.Tally?.HeroCardId is { } hero && data.Cards.TryGet(hero, out Engine.CardDef heroCard))
-                changes.Add(collection.AddResult(RecordGameType(type), heroCard.DbfId, outcome.Won));
+                changes.Add(collection.AddResult(Game.Matchmaker.ClientGameType(type), heroCard.DbfId, outcome.Won));
             // C4: class XP for the hero's class (granted now; the end screen asks for HERO_XP next and animates the change)
             if (outcome.Tally is { HeroClass: > 0 } played)
             {
