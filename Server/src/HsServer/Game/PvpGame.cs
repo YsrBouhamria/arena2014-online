@@ -5,8 +5,9 @@ namespace HsServer.Game;
 
 /// <summary>
 /// Local addition (not upstream OpenHS): a game between two connected players (see <see cref="Sabber.PvpEngineGame"/>).
-/// The game starts when both clients have asked for it. First version: no turn timer, and a player whose connection
-/// ends during the game concedes it.
+/// The game starts when both clients have asked for it. Turns and the mulligan are timed (the rope: RopeClock, one per
+/// seat), and a player whose connection ends has <see cref="ReconnectWindow"/> to come back (the same handshake again)
+/// before conceding; their turns keep running out meanwhile.
 /// </summary>
 internal sealed class PvpGame(EngineSetup setup)
 {
@@ -24,6 +25,21 @@ internal sealed class PvpGame(EngineSetup setup)
     private bool reported;
     private DateTime started;
 
+    /// <summary>How long a player who lost the connection can come back before conceding (the client itself retries for
+    /// 60 s from the game; after that it takes a client restart and a login). Our choice, not live's.</summary>
+    internal TimeSpan ReconnectWindow = TimeSpan.FromSeconds(120);
+    /// <summary>Both players' time for the mulligan. Our choice: live's is not recorded.</summary>
+    internal static readonly TimeSpan MulliganTime = TimeSpan.FromSeconds(80);
+    internal Func<DateTime> Now = () => DateTime.UtcNow; // tests run the clock fast
+    internal TimeSpan TickEvery = TimeSpan.FromMilliseconds(250);
+    private readonly RopeClock[] clocks = { new(), new() }; // per seat: an idle turn shortens that player's next one
+    private readonly DateTime?[] leftAt = new DateTime?[2];
+    private readonly List<TurnTimer> timers = new(); // rope packets to send, to both players
+    private DateTime? mulliganEnds;
+
+    /// <summary>Started and not over: a player who lost the connection can join it again (the login offers it).</summary>
+    public bool Resumable => game.Started && !game.Over;
+
     /// <summary>Called once per seat when the game ends (index 0 = seat 1).</summary>
     public readonly Func<GameOutcome, Task>[] Finished = new Func<GameOutcome, Task>[2];
     /// <summary>Called once when the game ends: did seat 1 win, did seat 2 win (neither = a draw). Lobby/Ratings.cs.</summary>
@@ -34,6 +50,7 @@ internal sealed class PvpGame(EngineSetup setup)
     public async Task RunAsync(GameConnection connection, int seat, string id, CancellationToken ct)
     {
         connections[seat - 1] = connection;
+        leftAt[seat - 1] = null;
         try
         {
             await connection.WriteAsync(PegasusPackets.IdOf<GameSetup>(), setup.GameSetupBody, ct);
@@ -53,18 +70,20 @@ internal sealed class PvpGame(EngineSetup setup)
         }
         finally
         {
-            if (connections[seat - 1] == connection) connections[seat - 1] = null;
             await gate.WaitAsync(CancellationToken.None);
             try
             {
-                if (game.Started && !game.Over)
+                if (connections[seat - 1] == connection) // not replaced by the same player's new connection
                 {
-                    Log.Info(id, $"player {seat} left the game: conceding");
-                    game.Concede(seat);
-                    await FlushAsync();
+                    connections[seat - 1] = null;
+                    if (game.Started && !game.Over)
+                    {
+                        leftAt[seat - 1] = Now();
+                        Log.Info(id, $"player {seat} lost the connection: {ReconnectWindow.TotalSeconds:0} s to come back");
+                    }
+                    if (!game.Started) Release?.Invoke(); // left before it began: the other player's client is left waiting
                 }
                 if (game.Over && !reported) await ReportAsync(id);
-                if (!game.Started) Release?.Invoke(); // left before it began: the other player's client is left waiting
             }
             catch (Exception e) { Log.Error(id, "ending the two-player game failed: " + e); }
             finally { gate.Release(); }
@@ -81,6 +100,7 @@ internal sealed class PvpGame(EngineSetup setup)
             {
                 started = DateTime.UtcNow;
                 game.Start();
+                _ = Task.Run(() => TickLoopAsync(id));
                 Log.Info(id, $"two-player game started: {game.Describe}");
             }
             else Log.Info(id, $"player {seat} is ready; waiting for the other player");
@@ -94,10 +114,20 @@ internal sealed class PvpGame(EngineSetup setup)
         else if (type == ChooseOption)
         {
             var choice = PegasusPackets.Deserialize<PegasusGame.ChooseOption>(body);
+            var before = game.Clock;
             if (!game.Option(seat, choice.Id, choice.Index, choice.Target, choice.Position, choice.SubOption))
             {
                 Log.Warn(id, $"player {seat}: option rejected: id {choice.Id} index {choice.Index} target {choice.Target}");
                 game.Resend(seat);
+            }
+            else if (before is var (turnOf, was) && turnOf == seat)
+            {
+                // an action: a fast fuse (their last turn ran out idle) goes back to the whole turn; or they ended the turn
+                if (game.Clock is var (nowOf, isNow) && nowOf == seat && isNow.Turn == was.Turn)
+                {
+                    if (clocks[seat - 1].Acted(Now()) is { } hide) timers.Add(hide);
+                }
+                else clocks[seat - 1].EndedByPlayer();
             }
         }
         else if (type == Concede)
@@ -112,13 +142,63 @@ internal sealed class PvpGame(EngineSetup setup)
     {
         if (!game.Started) return;
         for (int i = 0; i < 2; i++)
-            foreach (IProtoBuf packet in game.Drain(i + 1))
+            foreach (IProtoBuf packet in timers.Concat(game.Drain(i + 1)))
             {
                 GameConnection to = connections[i];
                 if (to == null) continue;
                 try { await to.WriteAsync(PegasusPackets.IdOf(packet.GetType()), PegasusPackets.Serialize(packet), CancellationToken.None); }
-                catch (Exception e) when (e is IOException or ObjectDisposedException) { connections[i] = null; }
+                catch (Exception e) when (e is IOException or ObjectDisposedException) { } // its read loop ends and starts the reconnect window
             }
+        timers.Clear();
+    }
+
+    // The game's own clock: a stalling or disconnected player sends nothing, so nothing else would wake the game.
+    // ponytail: one polling task per game; a shared timer wheel if thousands of games run at once
+    private async Task TickLoopAsync(string id)
+    {
+        while (!reported)
+        {
+            await Task.Delay(TickEvery);
+            await gate.WaitAsync();
+            try
+            {
+                if (reported) return;
+                Tick(id, Now());
+                await FlushAsync();
+                if (game.Over) await ReportAsync(id);
+            }
+            catch (Exception e) { Log.Error(id, "the game clock failed: " + e); }
+            finally { gate.Release(); }
+        }
+    }
+
+    private void Tick(string id, DateTime now)
+    {
+        for (int i = 0; i < 2; i++)
+            if (leftAt[i] is { } left && now - left >= ReconnectWindow)
+            {
+                Log.Info(id, $"player {i + 1} did not come back: conceding");
+                game.Concede(i + 1);
+                return;
+            }
+        if (!setup.TurnTimer) return;
+        if (game.InMulligan)
+        {
+            mulliganEnds ??= now + MulliganTime;
+            if (now < mulliganEnds) return;
+            Log.Info(id, "mulligan out of time: unanswered hands are kept");
+            game.MulliganTimeOut();
+            return;
+        }
+        if (game.Clock is not var (seat, turn)) return;
+        RopeClock clock = clocks[seat - 1];
+        if (clock.Next(turn, true, now) is not { } due || due > now) return;
+        if (clock.RopeDue(now) is { } rope) timers.Add(rope);
+        else if (clock.EndDue(now))
+        {
+            Log.Info(id, $"player {seat} out of time: turn ends");
+            game.TimeOut(seat);
+        }
     }
 
     private async Task ReportAsync(string id)

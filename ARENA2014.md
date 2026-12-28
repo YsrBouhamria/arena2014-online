@@ -23,7 +23,7 @@ What it adds:
   minute. A server for this PC only (`--host 127.0.0.1`) still takes bare names.
   Nothing is encrypted on the wire yet (TLS comes with hosting): use a password you use nowhere else.
 
-Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests"` covers lobbies, the waiting
+Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|PvpTimerTests"` covers lobbies, the waiting
 queue, two bot clients playing a whole two-player game over the network (no game client needed), and who the login
 lets in.
 
@@ -32,7 +32,13 @@ lets in.
   are not rated; a player alone in a lobby is in the open queue. The draft commands `rating` and `ladder` (best ten)
   show them on the web page and in the launcher. The queue pairs the first two players whatever their ratings.
 
-Planned for the public service, not built yet: pairing by rating distance, a turn timer and a reconnect window, TLS and
+- **Turn timer and reconnect** (`Game/PvpGame.cs`): a two-player game from the queue or a lobby times each turn like the
+  live game (45, 55, then 75 seconds, the rope for the last 19; after a turn that ran out untouched the next one is
+  about 7 seconds) and the mulligan (80 seconds, then unanswered hands are kept). A player whose connection ends has
+  120 seconds to come back, by the client's own retry or by logging in again, before conceding; their turns keep
+  running out meanwhile.
+
+Planned for the public service, not built yet: pairing by rating distance, TLS and
 hosting on a Linux server, password change / reset, limits on new registrations. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.

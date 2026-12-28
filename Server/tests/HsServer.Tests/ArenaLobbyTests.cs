@@ -178,7 +178,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         return new BotResult(over, mulligan, choices);
     }
 
-    private static async Task Write(NetworkStream s, IProtoBuf message)
+    internal static async Task Write(NetworkStream s, IProtoBuf message)
     {
         byte[] body = PegasusPackets.Serialize(message);
         var frame = new byte[8 + body.Length];
@@ -188,7 +188,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         await s.WriteAsync(frame);
     }
 
-    private static async Task<IProtoBuf> Read(NetworkStream s, CancellationToken ct)
+    internal static async Task<IProtoBuf> Read(NetworkStream s, CancellationToken ct)
     {
         var head = new byte[8];
         await s.ReadExactlyAsync(head, ct);
@@ -198,7 +198,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         return PegasusPackets.Deserialize(PegasusPackets.TypeFor(type, "PegasusGame"), body);
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();

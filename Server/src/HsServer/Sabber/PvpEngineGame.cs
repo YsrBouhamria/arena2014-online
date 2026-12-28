@@ -15,7 +15,7 @@ namespace HsServer.Sabber;
 /// Local addition (not upstream OpenHS): one rules-engine game with a human in both seats. Each seat has its own client
 /// view (<see cref="ClientStream"/> as that player), its own options and its own open choice. Seat 1 is
 /// <see cref="EngineSetup.Human"/>, seat 2 <see cref="EngineSetup.Opponent"/>.
-/// Not in this first version: the turn timer, Rewind cards' "Rewind Timeline", AI-controlled turns.
+/// Not in this version: Rewind cards' "Rewind Timeline", AI-controlled turns.
 /// </summary>
 internal sealed class PvpEngineGame(EngineSetup setup)
 {
@@ -79,7 +79,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
             FillDecks = false, Shuffle = true, SkipMulligan = false,
             History = true, Logging = false,
             RandomSeed = setup.Seed,
-            TurnTimer = false,
+            TurnTimer = setup.TurnTimer, // each player's TIMEOUT seconds (45, 55, then 75); PvpGame runs the clock
         });
         Func<int, (ulong Hi, ulong Lo, int CardBack)> accounts = playerId => playerId == 1
             ? (setup.Human.AccountHi, setup.Human.AccountLo, setup.Human.CardBack)
@@ -142,6 +142,39 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     {
         seats[seat - 1].Sent = null;
         Flush();
+    }
+
+    /// <summary>The seat whose turn it is and its turn clock (as SabberEngineGame.HumanClock), or null: the mulligan, game over.</summary>
+    public (int Seat, TurnClock Clock)? Clock
+    {
+        get
+        {
+            if (!Started || Over || game.Step != Step.MAIN_ACTION) return null;
+            Seat s = seats.First(x => x.Me == game.CurrentPlayer);
+            return (s.Id, new TurnClock(game.Turn, s.Me.TimeOut, s.Me.TurnLimitSeconds));
+        }
+    }
+
+    /// <summary>Time ran out on the seat's turn: an open choice takes its first option, then the turn ends.</summary>
+    public void TimeOut(int seat)
+    {
+        if (Over) return;
+        Seat s = seats[seat - 1];
+        if (s.Open is var (id, choice) && choice.ChoiceType != ChoiceType.MULLIGAN) Choose(seat, id, new List<int> { choice.Choices[0] });
+        if (Over || game.CurrentPlayer != s.Me) return;
+        s.Sent = null;
+        Run(EndTurnTask.Any(s.Me), $"player {seat} out of time");
+        Flush();
+    }
+
+    /// <summary>A player still has the mulligan to answer.</summary>
+    public bool InMulligan => Started && !Over && seats.Any(s => s.Me.Choice?.ChoiceType == ChoiceType.MULLIGAN);
+
+    /// <summary>Time ran out on the mulligan: whoever has not answered keeps all their cards.</summary>
+    public void MulliganTimeOut()
+    {
+        foreach (Seat s in seats)
+            if (s.Open is var (id, choice) && choice.ChoiceType == ChoiceType.MULLIGAN) Choose(s.Id, id, choice.Choices.ToList());
     }
 
     public void Concede(int seat)

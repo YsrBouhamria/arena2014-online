@@ -107,13 +107,14 @@ internal sealed class Matchmaker(
         var setup = new EngineSetup
         {
             Cards = a.Engine.Cards, Scenario = a.Engine.Scenario, Rules = RulesEngine.Sabber, GameSetupBody = a.Engine.GameSetupBody,
-            Human = a.Engine.Human, Opponent = b.Engine.Human, TurnTimer = false, Arena = true,
+            Human = a.Engine.Human, Opponent = b.Engine.Human, TurnTimer = true, Arena = true,
         };
         var pvp = new PvpGame(setup);
         GameAllocation ga = allocations.Allocate(a.Queued.Scenario, null), gb = allocations.Allocate(b.Queued.Scenario, null);
         ga.Pvp = gb.Pvp = pvp;
         ga.Seat = 1; gb.Seat = 2;
         ga.GameType = a.Queued.GameType; gb.GameType = b.Queued.GameType;
+        ga.Player = a.Queued.Player?.Name; gb.Player = b.Queued.Player?.Name; // the login offers the game back after a lost connection
         if (gameOver != null)
         {
             pvp.Finished[0] = outcome => gameOver(a.Queued, outcome);

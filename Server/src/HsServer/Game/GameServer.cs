@@ -56,7 +56,7 @@ internal sealed class GameAllocations
     /// <summary>The player's engine game that is still going (A4: the login offers it as the DisconnectedGame); the newest
     /// if there are several.</summary>
     public GameAllocation Unfinished(string player) =>
-        byHandle.Values.Where(a => a.Player == player && a.Game is { Resumable: true }).MaxBy(a => a.GameHandle);
+        byHandle.Values.Where(a => a.Player == player && (a.Game is { Resumable: true } || a.Pvp is { Resumable: true })).MaxBy(a => a.GameHandle);
 }
 
 /// <summary>Game server: TCP, frames [int32 LE type][int32 LE length][Pegasus body].</summary>
