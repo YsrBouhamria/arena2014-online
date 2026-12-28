@@ -64,8 +64,7 @@ internal sealed class Matchmaker(
             var me = new Waiting(session, requestId, queued, engine);
             // ponytail: the open queue pairs the first two players, whatever their ratings; pair by rating distance once
             // there are enough players that more than one waits at a time
-            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open &&
-                !string.Equals(w.Queued.Player?.Name, queued.Player?.Name, StringComparison.OrdinalIgnoreCase)); // one account on two devices
+            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open);
             if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
             if (lobby != null)
             {

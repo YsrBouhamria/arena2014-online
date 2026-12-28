@@ -65,6 +65,8 @@ internal sealed class Ratings(AccountStore accounts)
         !rated || seat1 == null || seat2 == null || seat1.Equals(seat2, StringComparison.OrdinalIgnoreCase) ? null
         : (won1, won2) => Record(seat1, seat2, won1 ? 1 : won2 ? 0 : 0.5);
 
+    // ponytail: reads every account's rating.json on each call (the launcher asks every 4 s in a lobby); keep the
+    // ratings in memory once there are more than a few hundred accounts
     private List<Entry> Ranked() => accounts.Names().Select(Of).Where(e => e.Games > 0)
         .OrderByDescending(e => e.Rating).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
