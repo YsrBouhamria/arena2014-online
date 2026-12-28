@@ -736,9 +736,10 @@ internal sealed class MainForm : Form
             picks[i].SetBounds(32 + i * 262, 168, 254, 384);
             picks[i].Click += async (_, _) =>
             {
-                if (picking) return; // (a second click would pick from the next three, unseen)
+                // (a second click would pick from the next three, unseen: not while one is on its way, nor right after)
+                if (picking || DateTime.UtcNow < picksFrom) return;
                 picking = true;
-                try { await DraftAsync("pick " + n); } finally { picking = false; }
+                try { await DraftAsync("pick " + n); } finally { picking = false; picksFrom = DateTime.UtcNow.AddMilliseconds(400); }
             };
             draftPage.Controls.Add(picks[i]);
         }
@@ -1446,7 +1447,12 @@ internal sealed class MainForm : Form
             string mine = await AskAsync("rating"); // "rating 1016: ..." (games against other players in the open queue)
             who.Text = PlayerName + (mine.StartsWith("rating ") ? "   ·   " + mine.Split(':')[0] : "");
             string answer = await AskAsync(("lobby " + command).Trim());
-            if (answer.StartsWith("error:"))
+            if (answer == "error: sign in first") // (the password was changed or made new somewhere else)
+            {
+                Note("You are signed out here. Menu, \"Host or join another game\", and type your password there.");
+                return;
+            }
+            else if (answer.StartsWith("error:"))
             {
                 Note((command.StartsWith("open") ? "You could not enter your friend's lobby: " : "") + Problem(answer) + ".");
                 answer = await AskAsync("lobby");
@@ -1545,6 +1551,7 @@ internal sealed class MainForm : Form
 
     private int draftAsked;
     private bool picking;
+    private DateTime picksFrom;
 
     private async Task DraftAsync(string command)
     {

@@ -352,7 +352,7 @@ async function go(cmd) {
   rating();
   try { show(await ask(cmd), await ask('deck')); }
   catch (e) { $('head').textContent = 'The server did not answer'; $('sub').textContent = 'Is your friend still hosting?'; }
-  finally { busy = false; }
+  finally { setTimeout(() => busy = false, 400); } // (nor right after: the next three have only just appeared)
 }
 function show(text, list) {
   const choices = [...text.matchAll(/^\s*([123])\)\s*(.+?)\s*$/gm)].map(m => m[2]);

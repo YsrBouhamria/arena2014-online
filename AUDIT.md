@@ -10,8 +10,11 @@ run a player's text as script, and no package has a known vulnerability (`dotnet
 
 ## 1. Before the exe is sent to anyone again: changed in version 2.0.0
 
-How each was checked is in brackets. **This build's launcher has not connected once in its own window yet**: not the new buttons and texts, and not the old
-host, join and PLAY either, whose code was rewritten around them. The same code was run without the window.
+How each was checked is in brackets. On 2026-12-28 the built launcher was clicked through on test profiles: a first
+hosting from the packed server (the copy going on, the mod loader, the card data read from the game, the server, the saved
+sign-in), a friend joining from the clipboard's invite, a draft, both PLAY and the match starting, "Update the game copy",
+"New password for a friend", and the texts below. Not seen in the window: anything that needs a password typed (a first
+account, a wrong password, "Forgot password"); those were run against the server by hand.
 
 1. **The card database is out of the exe.** `package.sh` leaves out `data/dbf-*` and `data/hsjson` and stops if a package
    holds game files. At the first hosting the launcher has the server read the card data from the host's own game copy
@@ -24,7 +27,7 @@ host, join and PLAY either, whose code was rewritten around them. The same code 
    "Update the game copy" in the menu uses the same code. [`GameCopyTests`; the real copy killed at 75 % and started again:
    it went on, and a third run found nothing to do.]
 3. **A second click on a draft card is ignored** while the first is on its way, in the launcher and on the web page.
-   [Read only: not clicked.]
+   Nor for 0.4 s after the next three appear. [A double click in the launcher and on the page picked one card each.]
 4. **A version number** (`Server/Version.props`): in the window's title, and the launcher asks the server's at connect and
    says so while they differ. Only the newer launcher notices: an older one joining a 2.0.0 host says nothing.
    [`ServerProcessTests` for the answer; the title seen once.]
@@ -33,10 +36,10 @@ host, join and PLAY either, whose code was rewritten around them. The same code 
    A Mac player's sign-in on the web page still ends after 30 days.
    [`ServerProcessTests` for renewing and for old credentials dying; the reset and the log against a real server by hand.]
 6. **The two games' versions are compared** at connect (first two numbers) and the difference is said, with what to do.
-   [The server's answer seen (`game 37.2.2.260747`); two different versions never met: needs a second PC.]
+   [The server's answer seen (`game 37.2.2.260747`); the warning seen with a changed version file on one side; two really different games never met: needs a second PC.]
 7. **Invites that cannot work say so.** "Only this PC" and home-network invites say where they work when copied; a friend
    who cannot connect with a home-network invite is told why; the router warnings stay up until a friend is in.
-   [`Invite.Private` tested; the texts not seen.]
+   [`Invite.Private` tested; the "this PC only" text seen, the home-network and router texts not.]
 
 Also done on the way: a host's password is asked for before the long part (3.6), an invite in the clipboard no longer
 switches the mode during a connect (3.5), a missing mod loader is put back (3.2).
