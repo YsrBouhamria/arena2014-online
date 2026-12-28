@@ -1207,7 +1207,7 @@ internal sealed class MainForm : Form
             string answer = await reader.ReadToEndAsync(patience.Token);
             return answer.Length > 0 ? answer : throw new IOException("the connection to the host was lost");
         }
-        catch (Exception e) when (e is OperationCanceledException or SocketException) { throw new IOException(hosting ? "the server does not answer" : "the host does not answer"); }
+        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException { InnerException: SocketException }) { throw new IOException(hosting ? "the server does not answer" : "the host does not answer"); }
     }
 
     // Without a typed password: the saved credential, if the server still takes it. With one: sign in, or make the account
