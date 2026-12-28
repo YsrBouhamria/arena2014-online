@@ -815,6 +815,7 @@ internal sealed class MainForm : Form
     private void SetMode(bool host)
     {
         hosting = host && canHost;
+        forgot.Visible = false;
         hostTile.Selected = hosting;
         joinTile.Selected = !hosting;
         howLabel.Visible = how.Visible = hosting;

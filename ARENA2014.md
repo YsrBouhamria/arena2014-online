@@ -21,7 +21,7 @@ What it adds:
   Whoever copies `door.pfx` can pose as that server; delete it and restart for a new key (and send new invites).
 - **The game copy and the card data** (`Launcher/GameCopy.cs`): the launcher copies the installed game once (about 12 GB),
   whole file by whole file, so a copy cut short goes on where it stopped; "Update the game copy" in the menu brings it up to
-  a game that Battle.net has patched. Nothing of the game is inside the launcher: at the first hosting the server's card
+  a game that Battle.net has patched. The card database exported from the game is not inside the launcher: at the first hosting the server's card
   database is read from the host's own copy (`HsServer update --no-client-sync --no-cross-check`: the game opens once and
   closes; the recorder plugin goes into the copy for that run only). `package.sh` stops if a package holds game files.
 - **Versions** (`Server/Version.props`): one number for the launcher and the server, in the window's title. At connect the

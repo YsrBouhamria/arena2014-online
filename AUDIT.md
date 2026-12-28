@@ -10,8 +10,8 @@ run a player's text as script, and no package has a known vulnerability (`dotnet
 
 ## 1. Before the exe is sent to anyone again: changed in version 2.0.0
 
-How each was checked is in brackets. **Not seen yet: the launcher's own window doing any of this** (the buttons, the texts,
-the progress bar). The same code was run without the window.
+How each was checked is in brackets. **This build's launcher has not connected once in its own window yet**: not the new buttons and texts, and not the old
+host, join and PLAY either, whose code was rewritten around them. The same code was run without the window.
 
 1. **The card database is out of the exe.** `package.sh` leaves out `data/dbf-*` and `data/hsjson` and stops if a package
    holds game files. At the first hosting the launcher has the server read the card data from the host's own game copy
@@ -26,9 +26,11 @@ the progress bar). The same code was run without the window.
 3. **A second click on a draft card is ignored** while the first is on its way, in the launcher and on the web page.
    [Read only: not clicked.]
 4. **A version number** (`Server/Version.props`): in the window's title, and the launcher asks the server's at connect and
-   says so while they differ. [`ServerProcessTests` for the answer; the title seen once.]
+   says so while they differ. Only the newer launcher notices: an older one joining a 2.0.0 host says nothing.
+   [`ServerProcessTests` for the answer; the title seen once.]
 5. **Sign-ins renew themselves** at every connect; a host resets their own password with "Forgot password", a friend's
    with "New password for a friend". A reset password is no longer written to the server's log.
+   A Mac player's sign-in on the web page still ends after 30 days.
    [`ServerProcessTests` for renewing and for old credentials dying; the reset and the log against a real server by hand.]
 6. **The two games' versions are compared** at connect (first two numbers) and the difference is said, with what to do.
    [The server's answer seen (`game 37.2.2.260747`); two different versions never met: needs a second PC.]
@@ -96,7 +98,7 @@ Docs and licence:
 
 - README.md is the upstream project's: it never mentions the launcher or ARENA2014.md, and names the wrong clone address.
 - ARENA2014.md against the code: a this-PC server does not take bare names when the launcher starts it; the ladder is on the web page only; the `--*-port` options work under `serve`, not `local` (`LocalRun.cs:49-62`); the password reset (item 1.5).
-- AGPL: no licence or source line in the launcher, the page or the Mac script; LICENSE is only unpacked for hosts; the source inside the exe lacks `package.sh`, the .bat files, the docs and the tests; `Server/loader` (BepInEx, LGPL-2.1) has no licence texts. Fix: pack the source with `git archive`, add the texts, one line in the menu.
+- AGPL: no licence or source line in the launcher, the page or the Mac script; LICENSE is only unpacked for hosts; the source inside the exe lacks `package.sh`, the .bat files, the docs and the tests; `Server/loader` (BepInEx, LGPL-2.1) has no licence texts; `server.zip` now also carries `HsRecorder.dll`, an upstream binary without its source. Fix: pack the source with `git archive`, add the texts, one line in the menu.
 - `test.bat` and README run the whole suite with its 72 known failures; build needs (Python, .NET 9 and 10 SDKs, `setup.bat` first) are not in one place; the `arena` admin command and `--host/--door/--state` are not in ADMIN.md or the usage text; ADMIN.md names `admin.bat`, which is not packed.
 
 Over-engineering (`ponytail-audit`), biggest cut first:
