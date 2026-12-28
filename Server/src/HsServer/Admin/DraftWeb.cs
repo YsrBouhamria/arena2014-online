@@ -53,7 +53,7 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
             if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim().Split(':')[0];
         string[] target = (request.Split(' ').ElementAtOrDefault(1) ?? "").Split('?', 2);
         string lobby = target.Length > 1 ? target[1] : "";
-        if (target[0] == "/files") await SendAsync(stream, "200 OK", "application/zip", ClientFiles(), ct);
+        if (target[0] == "/files") await SendAsync(stream, "200 OK", "application/zip", Packed.Value, ct);
         // the host name and the code go into a shell script: only an address or a plain host name, and a lobby code
         else if (target[0] == "/mac" && Regex.IsMatch(host, @"\A[A-Za-z0-9.\-]{1,100}\z") && Regex.IsMatch(lobby, @"\A[A-Z0-9]{0,5}\z"))
         {
@@ -133,6 +133,9 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
     }
 
     // The plugin and the unstripped Mono libraries, taken from the modded game copy on this PC (the launcher put them there).
+    // (made once: anyone who reaches the encrypted port may ask for it, and it is 18 MB)
+    private static readonly Lazy<byte[]> Packed = new(ClientFiles, LazyThreadSafetyMode.PublicationOnly);
+
     private static byte[] ClientFiles()
     {
         string bepInEx = Path.Combine(Program.GameDir(), "BepInEx");

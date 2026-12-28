@@ -910,7 +910,7 @@ internal sealed class MainForm : Form
     }
 
     // Asks the router (UPnP, through Windows' own NATUPnP) to forward the encrypted port to this PC, or with null no longer.
-    // Only mappings named "Arena 2014" are removed. Returns the router's external address, null when it does not do UPnP.
+    // Only mappings named "Arena 2014" are removed. Returns the router's external address ("" after removing), null when it does not do UPnP or refused.
     private static string RouterPort(string lan)
     {
         try
@@ -918,9 +918,10 @@ internal sealed class MainForm : Form
             dynamic nat = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.NATUPnP"));
             dynamic maps = nat.StaticPortMappingCollection;
             if (maps == null) return null;
-            foreach (int port in OlderPorts.Append(DoorPort))
-                try { if ((string)maps[port, "TCP"].Description == "Arena 2014") maps.Remove(port, "TCP"); } catch { } // (none there)
-            return lan == null ? "" : maps.Add(DoorPort, "TCP", DoorPort, lan, true, "Arena 2014").ExternalIPAddress;
+            bool Ours(int port) { try { return (string)maps[port, "TCP"].Description == "Arena 2014"; } catch { return false; } } // (none there)
+            foreach (int port in OlderPorts.Append(DoorPort)) if (Ours(port)) maps.Remove(port, "TCP");
+            if (lan == null) return Ours(DoorPort) ? null : "";
+            return maps.Add(DoorPort, "TCP", DoorPort, lan, true, "Arena 2014").ExternalIPAddress;
         }
         catch { return null; }
     }

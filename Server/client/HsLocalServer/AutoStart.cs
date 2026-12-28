@@ -21,9 +21,9 @@ internal static class AutoStart
 
     public static void Install(Harmony harmony)
     {
-        if (Environment.GetEnvironmentVariable(Variable) != "1") return;
-        harmony.Patch(AccessTools.Method(typeof(Hub), "ShowHubStartNotifications"), prefix: new HarmonyMethod(typeof(AutoStart), nameof(HubPrefix)));
         harmony.Patch(AccessTools.Method(typeof(DialogManager), "ShowRankedIntroPopUp"), prefix: new HarmonyMethod(typeof(AutoStart), nameof(NoRankedIntro)));
+        if (Environment.GetEnvironmentVariable(Variable) != "1") return; // (a game that Reconnect opened)
+        harmony.Patch(AccessTools.Method(typeof(Hub), "ShowHubStartNotifications"), prefix: new HarmonyMethod(typeof(AutoStart), nameof(HubPrefix)));
     }
 
     // "Win matches to gain Stars": this Arena has no ranks, and the pages cover the Play button after the first match.

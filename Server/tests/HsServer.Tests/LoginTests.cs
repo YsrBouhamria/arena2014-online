@@ -97,6 +97,26 @@ public class LoginTests
             now += TimeSpan.FromMinutes(50);
             Assert.Null(logins.Register("far7", "long-enough-1", far));
 
+            // the same limit for someone on another PC, who comes in through the encrypted port with their real address
+            now += TimeSpan.FromMinutes(11);
+            var draft = new Admin.ArenaServer(null!, logins, 0);
+            string Knock(string line, string from)
+            {
+                using var wire = new MemoryStream();
+                wire.Write(System.Text.Encoding.UTF8.GetBytes(line + "\n"));
+                long sent = wire.Position;
+                wire.Position = 0;
+                draft.ServeAsync(wire, IPAddress.Parse(from), CancellationToken.None).Wait();
+                return System.Text.Encoding.UTF8.GetString(wire.ToArray()[(int)sent..]);
+            }
+            for (int i = 0; i < 42; i++)
+            {
+                if (i % 7 == 0) now += TimeSpan.FromSeconds(61); // (no name stays locked by itself)
+                Knock($"far{i % 7}\tlogin wrong-guess", "203.0.113.99");
+            }
+            Assert.Contains("your address", Knock("Ann\tlogin ann-password-2", "203.0.113.99"));
+            Assert.StartsWith("ok ", Knock("Ann\tlogin ann-password-2", "203.0.113.98"));
+
             Assert.DoesNotContain("ann-password", File.ReadAllText(Path.Combine(dir, "ann", "auth.json")));
         }
         finally
