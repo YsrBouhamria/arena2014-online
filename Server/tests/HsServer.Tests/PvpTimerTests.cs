@@ -48,6 +48,14 @@ public class PvpTimerTests(ITestOutputHelper output)
         Assert.Equal((1016, 984), (ratings.Of("Ann").Rating, ratings.Of("Bob").Rating));
     }
 
+    [Fact]
+    public async Task A_game_both_players_left_ends_without_a_result()
+    {
+        var (won, _, ratings) = await PlayAsync(Kind.DropsForGood, Kind.DropsForGood, fastClock: true);
+        Assert.Equal((null, null), (won[0], won[1]));
+        Assert.Equal((0, 0), (ratings.Of("Ann").Games, ratings.Of("Bob").Games));
+    }
+
     private async Task<(bool?[] Won, Seen[] Seen, HsServer.Lobby.Ratings Ratings)> PlayAsync(Kind first, Kind second, bool fastClock)
     {
         CardDb cards = CardDb.Load(CardDb.FindDefaultDir(TestEnvironment.ProjectRoot));

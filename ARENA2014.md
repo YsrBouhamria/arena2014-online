@@ -46,5 +46,5 @@ Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. Th
 Not in this repository, by design: Hearthstone itself, the card database exported from your own game, accounts and run
 state, logs, and any built program. `setup.bat` builds those from your own installed game.
 
-Known gaps: no turn timer in 1v1, a disconnect counts as a concede, run rewards are empty, passwords and
+Known gaps: a player whose opponent never connects to the game waits forever, a server restart loses games in progress, run rewards are empty, passwords and
 credentials travel unencrypted, and the game client writes its credential into its own BepInEx log. The Mac path and internet hosting are untested.

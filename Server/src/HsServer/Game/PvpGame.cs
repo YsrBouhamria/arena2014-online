@@ -164,6 +164,7 @@ internal sealed class PvpGame(EngineSetup setup)
             {
                 if (reported) return;
                 Tick(id, Now());
+                if (reported) return;
                 await FlushAsync();
                 if (game.Over) await ReportAsync(id);
             }
@@ -177,6 +178,13 @@ internal sealed class PvpGame(EngineSetup setup)
         for (int i = 0; i < 2; i++)
             if (leftAt[i] is { } left && now - left >= ReconnectWindow)
             {
+                if (leftAt[1 - i] != null) // both gone (the server's own connection may have dropped): nobody loses
+                {
+                    Log.Info(id, "neither player came back: the game ends without a result");
+                    reported = true;
+                    Release?.Invoke();
+                    return;
+                }
                 Log.Info(id, $"player {i + 1} did not come back: conceding");
                 game.Concede(i + 1);
                 return;
