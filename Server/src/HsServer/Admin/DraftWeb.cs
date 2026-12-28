@@ -195,7 +195,8 @@ exec "$HOME/Desktop/Arena 2014.command"
   .row button:hover{border-color:#f0c45c} [hidden]{display:none!important}
   .row input{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px;font:inherit;width:90px;text-transform:uppercase}
   #sign input{width:200px;text-transform:none}
-  #lobby{color:#a89c8c;margin:0}
+  #lobby,#rating{color:#a89c8c;margin:0}
+  #ladder{white-space:pre-wrap;font-size:14px;margin:8px 0 0}
   #deck{white-space:pre-wrap;background:#261f19;border-radius:14px;padding:14px 18px;columns:2;font-size:14px;margin:0}
 </style></head><body><main>
 <h1 id="head">Arena 2014</h1><p id="sub"></p>
@@ -205,6 +206,7 @@ exec "$HOME/Desktop/Arena 2014.command"
 <div class="row"><button id="start">New run</button><button id="auto">Auto-draft the rest</button><button id="retire">Retire this run</button></div>
 <h3>Friendly lobby</h3><p id="lobby"></p>
 <div class="row"><button id="lcreate">Create lobby</button><input id="lcode" placeholder="CODE" maxlength="5" aria-label="Lobby code"><button id="ljoin">Join</button><button id="lleave">Leave lobby</button></div>
+<h3>Rating</h3><p id="rating"></p><div id="ladder"></div>
 <h3 id="deckTitle"></h3><div id="deck"></div>
 </main><script>
 const $ = id => document.getElementById(id);
@@ -232,7 +234,15 @@ async function sign(create) {
 }
 $('sign').onsubmit = e => { e.preventDefault(); sign(false); };
 $('signup').onclick = () => sign(true);
+// rating from games against other players in the open queue, and the best ten
+async function rating() {
+  try {
+    const mine = await ask('rating'), top = await ask('ladder'), bad = /^error/.test(mine);
+    $('rating').textContent = bad ? '' : mine; $('ladder').textContent = bad || /^(error|no rated)/.test(top) ? '' : top;
+  } catch (e) { }
+}
 async function go(cmd) {
+  rating();
   try { show(await ask(cmd), await ask('deck')); }
   catch (e) { $('head').textContent = 'The server did not answer'; $('sub').textContent = 'Is your friend still hosting?'; }
 }

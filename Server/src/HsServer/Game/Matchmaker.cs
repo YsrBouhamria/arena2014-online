@@ -16,7 +16,7 @@ internal sealed record QueueRequest(long Scenario, long GameType, long DeckId, l
 /// </summary>
 internal sealed class Matchmaker(
     GameAllocations allocations, IReadOnlyList<RecordedMatch> matches, int gamePort,
-    Func<QueueRequest, EngineSetup> engineFactory = null, Func<QueueRequest, GameOutcome, Task> gameOver = null) : IMatchmaker
+    Func<QueueRequest, EngineSetup> engineFactory = null, Func<QueueRequest, GameOutcome, Task> gameOver = null, Ratings ratings = null) : IMatchmaker
 {
     private long nextRequestId = DateTime.UtcNow.Ticks;
 
@@ -62,8 +62,11 @@ internal sealed class Matchmaker(
             (lobby != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
         {
             var me = new Waiting(session, requestId, queued, engine);
-            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open);
-            if (other != null) { await StartTwoPlayersAsync(other, me); return; }
+            // ponytail: the open queue pairs the first two players, whatever their ratings; pair by rating distance once
+            // there are enough players that more than one waits at a time
+            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open &&
+                !string.Equals(w.Queued.Player?.Name, queued.Player?.Name, StringComparison.OrdinalIgnoreCase)); // one account on two devices
+            if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
             if (lobby != null)
             {
                 Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits for the other player of lobby {lobby}");
@@ -99,7 +102,7 @@ internal sealed class Matchmaker(
     }
 
     // local addition (friend play): one game for both players; who sits in seat 1 (and goes first) is random.
-    private async Task StartTwoPlayersAsync(Waiting first, Waiting second)
+    private async Task StartTwoPlayersAsync(Waiting first, Waiting second, bool rated)
     {
         var (a, b) = Random.Shared.Next(2) == 0 ? (first, second) : (second, first);
         var setup = new EngineSetup
@@ -117,11 +120,12 @@ internal sealed class Matchmaker(
             pvp.Finished[0] = outcome => gameOver(a.Queued, outcome);
             pvp.Finished[1] = outcome => gameOver(b.Queued, outcome);
         }
+        pvp.Result = ratings?.Rated(a.Queued.Player?.Name, b.Queued.Player?.Name, rated);
         pvp.Release = () => { allocations.Remove(ga); allocations.Remove(gb); };
         await SendResultAsync(a.Session, a.RequestId, ga);
         await SendResultAsync(b.Session, b.RequestId, gb);
         Log.Info("matchmaking", $"two players: {a.Queued.Player?.Name ?? "?"} ({setup.Human.HeroCardId}) vs {b.Queued.Player?.Name ?? "?"} ({setup.Opponent.HeroCardId}) " +
-                                $"-> games {ga.GameHandle} / {gb.GameHandle}");
+                                $"-> games {ga.GameHandle} / {gb.GameHandle}{(pvp.Result != null ? " (rated)" : "")}");
     }
 
     private async Task SendResultAsync(LobbySession session, RequestId requestId, GameAllocation game)

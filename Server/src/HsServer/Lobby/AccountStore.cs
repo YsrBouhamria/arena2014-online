@@ -93,6 +93,9 @@ internal sealed class AccountStore
 
     /// <summary>The player a lobby logon is for, or null = refused. On a server open to the network only a credential
     /// ("LOCAL:Name.expiry.signature") gets in; on this PC alone, the bootstrap token and "LOCAL:name" work as before.</summary>
+    public Ratings Ratings => ratings ??= new Ratings(this);
+    private Ratings ratings;
+
     public string NameForLogon(string token)
     {
         if (token == LobbySession.LocalAuthToken) return Logins.Required ? null : ActiveName;

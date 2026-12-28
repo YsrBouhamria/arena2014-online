@@ -73,11 +73,18 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         var won = new bool?[2];
         pvp.Finished[0] = o => { won[0] = o.Won; return Task.CompletedTask; };
         pvp.Finished[1] = o => { won[1] = o.Won; return Task.CompletedTask; };
+        // the rated hook the matchmaker sets for an open-queue game (Lobby/Ratings.cs)
+        string root = Path.Combine(Path.GetTempPath(), "hs-ratings-" + Guid.NewGuid().ToString("N"));
+        var ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null));
+        pvp.Result = ratings.Rated("Ann", "Bob", rated: true);
+        var reported = new TaskCompletionSource(); // the clients see the end before the server has finished reporting it
+        pvp.Release = () => reported.TrySetResult();
         int port = FreePort();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         Task server = new GameServer(allocations, new GameOptions(), port).RunAsync(cts.Token);
 
         var results = await Task.WhenAll(Bot(a, 1, port, active, cts.Token), Bot(b, 2, port, active, cts.Token));
+        await reported.Task.WaitAsync(TimeSpan.FromSeconds(10));
         cts.Cancel();
         try { await server; } catch (OperationCanceledException) { }
 
@@ -88,6 +95,41 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         Assert.NotNull(won[0]);
         Assert.NotNull(won[1]);
         Assert.NotEqual(won[0], won[1]); // one winner, one loser
+
+        // rated once: the winner gains what the loser loses (16 between two new players), and it is on disk
+        string winner = won[0] == true ? "Ann" : "Bob", loser = won[0] == true ? "Bob" : "Ann";
+        ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null)); // as after a restart
+        Assert.Equal(1016, ratings.Of(winner).Rating);
+        Assert.Equal(984, ratings.Of(loser).Rating);
+        Assert.Equal((1, 1, 1, 0), (ratings.Of(winner).Games, ratings.Of(winner).Wins, ratings.Of(loser).Games, ratings.Of(loser).Wins));
+        Assert.StartsWith($"1. {winner} 1016", ratings.Ladder());
+        Assert.Contains("place 2 of 2", ratings.Status(loser));
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public void Rating_moves_only_for_rated_games_between_two_accounts()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "hs-ratings-" + Guid.NewGuid().ToString("N"));
+        var ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null));
+        Assert.Null(ratings.Rated("Ann", "Bob", rated: false));  // a friendly lobby
+        Assert.Null(ratings.Rated("Ann", "ann", rated: true));   // one account on two devices
+        Assert.Null(ratings.Rated("Ann", null, rated: true));
+        Assert.Equal(1000, ratings.Of("Nobody").Rating);
+        Assert.False(Directory.Exists(Path.Combine(root, "nobody")));  // looking a name up creates nothing
+        Assert.Equal("no rated games yet", ratings.Ladder());
+
+        Assert.Equal(0, HsServer.Lobby.Ratings.Delta(1000, 1000, 0.5));
+        Assert.Equal(-HsServer.Lobby.Ratings.Delta(1000, 1400, 1), HsServer.Lobby.Ratings.Delta(1400, 1000, 0)); // zero-sum
+        Assert.True(HsServer.Lobby.Ratings.Delta(1000, 1400, 1) > HsServer.Lobby.Ratings.Delta(1400, 1000, 1)); // an upset pays more
+
+        ratings.Rated("Ann", "Bob", rated: true)(false, false);  // both heroes died: a draw between equals changes no rating
+        Assert.Equal((1000, 1, 0), (ratings.Of("Ann").Rating, ratings.Of("Ann").Games, ratings.Of("Ann").Wins));
+        ratings.Rated("Ann", "Bob", rated: true)(false, true);
+        ratings.Rated("Bob", "Cid", rated: true)(true, false);
+        Assert.Equal(3000, ratings.Of("Ann").Rating + ratings.Of("Bob").Rating + ratings.Of("Cid").Rating);
+        Assert.StartsWith("1. Bob ", ratings.Ladder());
+        Directory.Delete(root, recursive: true);
     }
 
     private sealed record BotResult(bool Over, int Mulligan, int Choices);

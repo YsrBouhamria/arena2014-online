@@ -224,7 +224,7 @@ internal static class Program
         var allocations = new Game.GameAllocations();
         var context = new LobbyContext
         {
-            Account = account, SaveData = defaultPlayer.SaveData, Decks = decks, Matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver),
+            Account = account, SaveData = defaultPlayer.SaveData, Decks = decks, Matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver, accounts.Ratings),
             GrantedCards = grantedCards, Accounts = accounts, Crafting = crafting, Calendar = calendar, Boosters = data.Boosters,
             Orders = data.Orders, RewardTracks = data.RewardTracks, Zilliax = data.Zilliax, Quests = data.Quests, LuckyDraw = data.LuckyDraw, BlackMarket = data.BlackMarket, Ranked = data.Ranked, Heist = data.Heist, Arena = arena,
             // (2026-10-09, user: "report it as owned so it shows up") Naxxramas's wings (client Wing.json, adventure 3)

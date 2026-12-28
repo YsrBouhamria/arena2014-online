@@ -20,7 +20,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
     }
 
     public const int DefaultPort = 1123;
-    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby" };
+    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder" };
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -53,6 +53,8 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         if (name == null) return Logins.Required ? Logins.Refused : "error: that player name can't be used (letters, digits, - and _, up to 24)";
         if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
         if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
+        if (words[0].Equals("rating", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Status(name);
+        if (words[0].Equals("ladder", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Ladder();
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
         if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
         args.Add(name);

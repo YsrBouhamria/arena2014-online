@@ -30,6 +30,7 @@ internal sealed class Logins(AccountStore accounts)
 
     private sealed record Auth(string Salt, string Hash);
 
+    public AccountStore Accounts => accounts;
     private string AuthFile(string name) => Path.Combine(accounts.Root, name.ToLowerInvariant(), "auth.json");
 
     private Auth Load(string name)

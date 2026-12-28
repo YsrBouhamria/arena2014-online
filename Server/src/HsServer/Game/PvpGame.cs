@@ -26,6 +26,8 @@ internal sealed class PvpGame(EngineSetup setup)
 
     /// <summary>Called once per seat when the game ends (index 0 = seat 1).</summary>
     public readonly Func<GameOutcome, Task>[] Finished = new Func<GameOutcome, Task>[2];
+    /// <summary>Called once when the game ends: did seat 1 win, did seat 2 win (neither = a draw). Lobby/Ratings.cs.</summary>
+    public Action<bool, bool> Result { get; set; }
     /// <summary>The game is over: nobody can join it any more.</summary>
     public Action Release { get; set; }
 
@@ -122,7 +124,9 @@ internal sealed class PvpGame(EngineSetup setup)
     private async Task ReportAsync(string id)
     {
         reported = true;
-        Log.Info(id, $"two-player game over: player {(game.Won(1) ? 1 : 2)} won");
+        Log.Info(id, $"two-player game over: {(game.Won(1) ? "player 1 won" : game.Won(2) ? "player 2 won" : "a draw")}");
+        try { Result?.Invoke(game.Won(1), game.Won(2)); }
+        catch (Exception e) { Log.Error(id, "rating the game failed: " + e); }
         for (int i = 0; i < 2; i++)
             if (Finished[i] != null)
             {

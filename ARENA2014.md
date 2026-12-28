@@ -27,7 +27,12 @@ Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginT
 queue, two bot clients playing a whole two-player game over the network (no game client needed), and who the login
 lets in.
 
-Planned for the public service, not built yet: a rated queue (Elo), a turn timer and a reconnect window, TLS and
+- **Ratings** (`Lobby/Ratings.cs`): a game between two players from the open queue moves both Elo ratings by the same
+  amount (start 1000, K 32; `rating.json` in the account folder). Friendly lobby games and games against the computer
+  are not rated; a player alone in a lobby is in the open queue. The draft commands `rating` and `ladder` (best ten)
+  show them on the web page and in the launcher. The queue pairs the first two players whatever their ratings.
+
+Planned for the public service, not built yet: pairing by rating distance, a turn timer and a reconnect window, TLS and
 hosting on a Linux server, password change / reset, limits on new registrations. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.

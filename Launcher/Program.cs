@@ -822,17 +822,24 @@ internal sealed class MainForm : Form
         return true;
     }
 
+    private string rating = "";
+
     private async Task LobbyAsync(string command)
     {
         if (draftHost == null) return;
-        try { ShowLobby(await AskAsync(("lobby " + command).Trim())); }
+        try
+        {
+            string mine = await AskAsync("rating"); // "rating 1016: ..." (games against other players in the open queue)
+            rating = mine.StartsWith("rating ") ? mine.Split(':')[0] + "  ·  " : "";
+            ShowLobby(await AskAsync(("lobby " + command).Trim()));
+        }
         catch (Exception e) when (e is SocketException or IOException) { }
     }
 
     private void ShowLobby(string text)
     {
         bool inLobby = text.StartsWith("lobby ");
-        lobbyStatus.Text = "Friendly lobby\n" + Regex.Replace(text, "^error: ", "");
+        lobbyStatus.Text = rating + "Friendly lobby\n" + Regex.Replace(text, "^error: ", "");
         lobbyCreate.Visible = lobbyCode.Visible = lobbyJoin.Visible = !inLobby;
         lobbyLeave.Visible = inLobby;
     }
