@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace HsServer.Tests;
 
 /// <summary>Local addition: friendly lobbies, the waiting queue, and a whole two-player game played by two bot clients.</summary>
+[Collection("bind address")] // not at the same time as LoginTests, which changes Program.BindAddress
 public class ArenaLobbyTests(ITestOutputHelper output)
 {
     [Fact]

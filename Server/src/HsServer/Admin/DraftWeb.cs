@@ -49,22 +49,40 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                 var stream = client.GetStream();
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
                 string[] request = (await reader.ReadLineAsync(ct) ?? "").Split(' ');
-                string host = "";
+                string host = "", bearer = null;
+                int length = 0;
                 for (string line; !string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct));)
+                {
                     if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim().Split(':')[0];
-                if (request.Length < 2 || request[0] != "GET") { await SendAsync(stream, "405 Method Not Allowed", "text/plain", "GET only"u8.ToArray(), ct); return; }
-
-                string[] target = request[1].Split('?', 2);
-                var query = (target.Length > 1 ? target[1] : "").Split('&', StringSplitOptions.RemoveEmptyEntries)
+                    if (line.StartsWith("Authorization: Bearer ", StringComparison.OrdinalIgnoreCase)) bearer = line[22..].Trim();
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out length);
+                }
+                static Dictionary<string, string> Form(string text) => text.Split('&', StringSplitOptions.RemoveEmptyEntries)
                     .Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
-                    .ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1].Replace('+', ' ')));
+                    .GroupBy(p => p[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1].Replace('+', ' ')));
+                if (request.Length < 2) return;
+                string[] target = request[1].Split('?', 2);
+                // POST /login, body name=..&password=..[&new=1]: "ok CREDENTIAL" or "error: ..." (the password never goes in a URL)
+                if (request[0] == "POST" && target[0] == "/login" && length is > 0 and <= 2000)
+                {
+                    char[] body = new char[length]; // ponytail: counts chars, the form is ASCII after URL-encoding
+                    int got = await reader.ReadBlockAsync(body, ct);
+                    var form = Form(new string(body, 0, got));
+                    string answer = arena.SignIn(form.GetValueOrDefault("name"), form.ContainsKey("new"), form.GetValueOrDefault("password"));
+                    await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(answer), ct);
+                    return;
+                }
+                if (request[0] != "GET") { await SendAsync(stream, "405 Method Not Allowed", "text/plain", "GET only"u8.ToArray(), ct); return; }
+
+                var query = Form(target.Length > 1 ? target[1] : "");
                 switch (target[0])
                 {
                     case "/":
                         await SendAsync(stream, "200 OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(Page), ct);
                         break;
                     case "/draft":
-                        string text = await arena.AnswerAsync(query.GetValueOrDefault("name"), query.GetValueOrDefault("cmd"));
+                        // the credential comes in the Authorization header; a bare ?name= only works on a server for this PC alone
+                        string text = await arena.AnswerAsync(bearer ?? query.GetValueOrDefault("name"), query.GetValueOrDefault("cmd"));
                         await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text), ct);
                         break;
                     case "/mac":
@@ -81,7 +99,7 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                         break;
                 }
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or SocketException or FileNotFoundException or DirectoryNotFoundException)
+            catch (Exception e) when (e is IOException or OperationCanceledException or SocketException or FileNotFoundException or DirectoryNotFoundException or UriFormatException)
             {
                 Log.Warn("arena", "web draft request failed: " + e.Message);
             }
@@ -142,7 +160,15 @@ cat > "$HOME/Desktop/Arena 2014.command" <<EOF
 #!/bin/bash
 cd "$DIR/game"
 open "http://$HOST:1124/?name=$NAME"
-export HS_LOCAL_SERVER=1 HS_LOCAL_SERVER_HOST="$HOST" HS_LOCAL_SERVER_ACCOUNT="$NAME"
+# the game signs in with a credential from the server; the password is asked here and not stored
+CRED=""
+until [[ "\$CRED" == ok\ * ]]; do
+  [ -n "\$CRED" ] && echo "\$CRED"
+  echo "No account yet? Create it on the page that just opened, then type its password here."
+  read -r -s -p "Password for $NAME: " PASS </dev/tty; echo
+  CRED=\$(curl -sS --data-urlencode "name=$NAME" --data-urlencode "password=\$PASS" "http://$HOST:1124/login" || echo "error: the server did not answer")
+done
+export HS_LOCAL_SERVER=1 HS_LOCAL_SERVER_HOST="$HOST" HS_LOCAL_SERVER_ACCOUNT="\${CRED#ok }"
 exec ./run_bepinex.sh Hearthstone.app --doorstop-mono-dll-search-path-override "$DIR/game/BepInEx/unstripped_corlib" -launch
 EOF
 chmod +x "$HOME/Desktop/Arena 2014.command"
@@ -168,10 +194,12 @@ exec "$HOME/Desktop/Arena 2014.command"
   .row button{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer}
   .row button:hover{border-color:#f0c45c} [hidden]{display:none!important}
   .row input{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px;font:inherit;width:90px;text-transform:uppercase}
+  #sign input{width:200px;text-transform:none}
   #lobby{color:#a89c8c;margin:0}
   #deck{white-space:pre-wrap;background:#261f19;border-radius:14px;padding:14px 18px;columns:2;font-size:14px;margin:0}
 </style></head><body><main>
 <h1 id="head">Arena 2014</h1><p id="sub"></p>
+<form id="sign" class="row" hidden><input id="uname" placeholder="Name" maxlength="24" autocomplete="username" aria-label="Name"><input id="upass" type="password" placeholder="Password (8 or more)" maxlength="100" autocomplete="current-password" aria-label="Password"><button id="signin">Sign in</button><button id="signup" type="button">Create account</button></form>
 <div id="cards"></div>
 <div id="msg"></div>
 <div class="row"><button id="start">New run</button><button id="auto">Auto-draft the rest</button><button id="retire">Retire this run</button></div>
@@ -181,13 +209,29 @@ exec "$HOME/Desktop/Arena 2014.command"
 </main><script>
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
-let name = query.get('name') || localStorage.getItem('name') || prompt('Your player name (letters, digits, - and _)') || '';
-localStorage.setItem('name', name);
+let name = query.get('name') || localStorage.getItem('name') || '';
+// the credential the server gave at sign-in (kept in this browser; the password is not)
+let cred = localStorage.getItem('cred') || '';
+if (name && cred.split('.')[0].toLowerCase() !== name.toLowerCase()) cred = '';
+$('uname').value = name;
 const title = w => w.charAt(0) + w.slice(1).toLowerCase();
 async function ask(cmd) {
-  const reply = await fetch('/draft?name=' + encodeURIComponent(name) + '&cmd=' + encodeURIComponent(cmd), { cache: 'no-store' });
+  const reply = await fetch('/draft?cmd=' + encodeURIComponent(cmd) + (cred ? '' : '&name=' + encodeURIComponent(name)),
+    { cache: 'no-store', headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
   return reply.text();
 }
+async function sign(create) {
+  const body = new URLSearchParams({ name: $('uname').value.trim(), password: $('upass').value });
+  if (create) body.set('new', '1');
+  let text;
+  try { text = await (await fetch('/login', { method: 'POST', body })).text(); } catch (e) { text = 'error: the server did not answer'; }
+  if (!text.startsWith('ok ')) { $('sub').textContent = text.replace(/^error: /, ''); return; }
+  cred = text.slice(3); name = cred.split('.')[0];
+  localStorage.setItem('cred', cred); localStorage.setItem('name', name);
+  $('upass').value = ''; go('status'); lobby('');
+}
+$('sign').onsubmit = e => { e.preventDefault(); sign(false); };
+$('signup').onclick = () => sign(true);
 async function go(cmd) {
   try { show(await ask(cmd), await ask('deck')); }
   catch (e) { $('head').textContent = 'The server did not answer'; $('sub').textContent = 'Is your friend still hosting?'; }
@@ -213,9 +257,13 @@ function show(text, list) {
   $('deck').textContent = lines.map(l => l.trim()).join('\n'); $('deck').hidden = !lines.length;
   $('deckTitle').textContent = lines.length ? 'Your deck  ' + total + '/30' : '';
   const open = picking || !!ready;
-  $('start').hidden = open; $('auto').hidden = !!ready || !open; $('retire').hidden = !open;
+  const signIn = /^error: (sign in first|that player name)/.test(text);
+  $('sign').hidden = !signIn;
+  $('start').hidden = open || signIn; $('auto').hidden = !!ready || !open; $('retire').hidden = !open;
   let msg = '';
-  if (ready) {
+  if (signIn) {
+    $('head').textContent = 'Sign in'; $('sub').textContent = 'Your name and password, or create an account. Use a password you use nowhere else.';
+  } else if (ready) {
     $('head').textContent = 'Your ' + title(ready[1]) + ' deck is ready';
     $('sub').textContent = 'Record ' + ready[2] + ' wins, ' + ready[3] + ' losses. Three losses end the run.';
     msg = 'In the game:\n\n   1.  Open Play\n   2.  Switch the format to Wild\n   3.  Pick the deck "Arena 2014"\n   4.  Choose Casual and press Play\n\n' +

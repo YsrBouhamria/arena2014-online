@@ -10,8 +10,15 @@ namespace HsServer.Admin;
 /// `arena` console command prints. Only these Arena commands, only for a valid player name: unlike the admin port, this one
 /// listens where the lobby does (other PCs when the server is started with --host).
 /// </summary>
-internal sealed class ArenaServer(AdminCommands commands, int port)
+internal sealed class ArenaServer(AdminCommands commands, Logins logins, int port)
 {
+    /// <summary>"login" or "register" (which also logs in) with a password: "ok CREDENTIAL" or "error: ...". Never logged.</summary>
+    internal string SignIn(string name, bool register, string password)
+    {
+        if (register && logins.Register(name, password) is string wrong) return "error: " + wrong;
+        return logins.Login(name, password, out string problem) is string credential ? "ok " + credential : "error: " + problem;
+    }
+
     public const int DefaultPort = 1123;
     private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby" };
 
@@ -38,11 +45,12 @@ internal sealed class ArenaServer(AdminCommands commands, int port)
     }
 
     /// <summary>One draft command for one player (the launcher's port and the web page, DraftWeb).</summary>
-    internal async Task<string> AnswerAsync(string name, string command)
+    /// <param name="credential">what SignIn gave; on a server for this PC only, a bare player name works too</param>
+    internal async Task<string> AnswerAsync(string credential, string command)
     {
-        name = (name ?? "").Trim();
+        string name = logins.Resolve(credential);
         string[] words = (command ?? "status").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (!AccountStore.ValidName(name)) return "error: that player name can't be used (letters, digits, - and _, up to 24)";
+        if (name == null) return Logins.Required ? Logins.Refused : "error: that player name can't be used (letters, digits, - and _, up to 24)";
         if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
         if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
@@ -81,7 +89,11 @@ internal sealed class ArenaServer(AdminCommands commands, int port)
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
                 string line = await reader.ReadLineAsync(ct) ?? "";
                 string[] parts = line.Split('\t', 2);
-                string text = await AnswerAsync(parts[0], parts.Length > 1 ? parts[1] : "status");
+                string command = parts.Length > 1 ? parts[1] : "status";
+                // "name TAB login PASSWORD" / "name TAB register PASSWORD": the password is the rest of the line
+                string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..])
+                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..])
+                    : await AnswerAsync(parts[0], command);
                 await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);
             }
             catch (Exception e) when (e is IOException or OperationCanceledException)

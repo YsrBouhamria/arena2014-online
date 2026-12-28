@@ -87,6 +87,19 @@ internal sealed class AccountStore
         return name.Length is > 0 and <= 24 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') ? name : null;
     }
 
+    /// <summary>Passwords and credentials (Logins.cs, the online version).</summary>
+    public Logins Logins => logins ??= new Logins(this);
+    private Logins logins;
+
+    /// <summary>The player a lobby logon is for, or null = refused. On a server open to the network only a credential
+    /// ("LOCAL:Name.expiry.signature") gets in; on this PC alone, the bootstrap token and "LOCAL:name" work as before.</summary>
+    public string NameForLogon(string token)
+    {
+        if (token == LobbySession.LocalAuthToken) return Logins.Required ? null : ActiveName;
+        if (token == null || !token.StartsWith(TokenPrefix, StringComparison.Ordinal)) return null;
+        return Logins.Resolve(token[TokenPrefix.Length..]);
+    }
+
     /// <summary>Every player with a folder (loaded or not).</summary>
     public IReadOnlyList<string> Names()
     {

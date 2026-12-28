@@ -63,8 +63,13 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
     /// <summary>One request → the response JSON (never throws: errors come back as {"error": ...}).</summary>
     /// <summary>The shop's player: the plugin sends "default" (or nothing) when the game was started without a name — the active
     /// account then, the same one the login got (AccountStore.ActiveName).</summary>
-    private string ShopPlayer(string name) =>
-        string.IsNullOrEmpty(name) || name.Equals(AccountStore.DefaultName, StringComparison.OrdinalIgnoreCase) ? data.Accounts.ActiveName : name;
+    /// Open to the network, the plugin's "player" is the signed-in credential (the same HS_LOCAL_SERVER_ACCOUNT the lobby gets).
+    private string ShopPlayer(string name)
+    {
+        if (!Logins.Required && (string.IsNullOrEmpty(name) || name.Equals(AccountStore.DefaultName, StringComparison.OrdinalIgnoreCase)))
+            return data.Accounts.ActiveName;
+        return data.Accounts.Logins.Resolve(name) ?? throw new UnauthorizedAccessException("shop request without a signed-in player");
+    }
 
     internal string Handle(string line)
     {
@@ -110,7 +115,7 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
                     return JsonSerializer.Serialize(new { error = new { code = "UNKNOWN_OP", message = op } });
             }
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or UnauthorizedAccessException)
         {
             Log.Warn("shop", "bad shop request: " + e.Message);
             return JsonSerializer.Serialize(new { error = new { code = "BAD_REQUEST", message = e.Message } });

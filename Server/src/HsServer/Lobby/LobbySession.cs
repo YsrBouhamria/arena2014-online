@@ -192,12 +192,12 @@ internal sealed class LobbySession
     private async Task LogonAsync(Header h, LogonRequest request)
     {
         string token = request.LogonOptions?.AuthToken?.ToStringUtf8();
-        string name = context.Accounts != null ? AccountStore.NameFromToken(token) : token == LocalAuthToken ? AccountStore.DefaultName : null;
-        // (2026-11-21) a login without a name (the plain run-local.bat) is the active account ("account login <name>")
-        if (token == LocalAuthToken && context.Accounts != null) name = context.Accounts.ActiveName;
+        // (2026-11-21) a login without a name (the plain run-local.bat) is the active account ("account login <name>");
+        // open to the network, only a signed-in credential gets in (AccountStore.NameForLogon)
+        string name = context.Accounts != null ? context.Accounts.NameForLogon(token) : token == LocalAuthToken ? AccountStore.DefaultName : null;
         if (name == null)
         {
-            Log.Warn(id, "logon with an unexpected token rejected (the local bootstrap token, or LOCAL:<name>)");
+            Log.Warn(id, "logon rejected: not signed in (or, on this PC only, not the local bootstrap token / LOCAL:<name>)");
             await ReplyAsync(h, new NoData(), status: 3);
             return;
         }

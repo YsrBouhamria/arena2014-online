@@ -307,7 +307,9 @@ internal sealed class MainForm : Form
 
     // connect page
     private readonly Panel connectPage = new() { BackColor = Color.Transparent };
-    private readonly TextBox nameBox = new(), joinBox = new();
+    private readonly TextBox nameBox = new(), joinBox = new(), passBox = new() { UseSystemPasswordChar = true, MaxLength = 100 };
+    private string credential = ""; // what the server gave at sign-in (saved; the password is not)
+    private const string Refused = "error: sign in first";
     private readonly ComboBox hostAddress = new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
     private readonly RoundButton hostTile = new() { Caption = "HOST", Detail = "Run the game on this PC. Your friend joins you.", Size = 15f };
     private readonly RoundButton joinTile = new() { Caption = "JOIN", Detail = "Connect to a friend who is hosting.", Size = 15f };
@@ -351,6 +353,7 @@ internal sealed class MainForm : Form
         string[] saved = File.Exists(SettingsFile) ? File.ReadAllLines(SettingsFile) : Array.Empty<string>();
         nameBox.Text = saved.Length > 0 ? saved[0] : Regex.Replace(Environment.UserName, "[^A-Za-z0-9_-]", "");
         joinBox.Text = saved.Length > 2 ? saved[2] : "";
+        credential = saved.Length > 4 ? saved[4] : "";
         foreach (string a in LocalAddresses()) hostAddress.Items.Add(a);
         hostAddress.Items.Add(Internet);
         hostAddress.Items.Add("127.0.0.1  (this PC only, for testing)");
@@ -419,7 +422,11 @@ internal sealed class MainForm : Form
         var nameLabel = Styled(new Label { Text = "Your name", AutoSize = true }, 10f, Theme.Dim);
         nameLabel.Location = new Point(40, 30);
         Field(nameBox);
-        nameBox.SetBounds(40, 54, 520, 30);
+        nameBox.SetBounds(40, 54, 250, 30);
+        var passLabel = Styled(new Label { Text = "Password (only when asked; new name = new account)", AutoSize = true }, 10f, Theme.Dim);
+        passLabel.Location = new Point(310, 30);
+        Field(passBox);
+        passBox.SetBounds(310, 54, 250, 30);
         hostTile.SetBounds(40, 108, 250, 96);
         joinTile.SetBounds(310, 108, 250, 96);
         hostTile.Click += (_, _) => SetMode(true);
@@ -436,7 +443,7 @@ internal sealed class MainForm : Form
         Styled(status, 10f, Theme.Ink);
         status.SetBounds(40, 384, 520, 44);
         progress.SetBounds(40, 434, 520, 8);
-        box.Controls.AddRange(new Control[] { nameLabel, nameBox, hostTile, joinTile, addressLabel, hostAddress, joinBox, connect, status, progress });
+        box.Controls.AddRange(new Control[] { nameLabel, nameBox, passLabel, passBox, hostTile, joinTile, addressLabel, hostAddress, joinBox, connect, status, progress });
         connectPage.Controls.Add(box);
     }
 
@@ -518,6 +525,8 @@ internal sealed class MainForm : Form
 
     private string SettingsFile => Path.Combine(home, "settings.txt");
     private string PlayerName => nameBox.Text.Trim();
+    private void SaveSettings() =>
+        File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", joinBox.Text.Trim(), hostAddress.Text == Internet ? "internet" : "lan", credential });
     private string HostAddress => hostAddress.Text == Internet ? publicAddress : hostAddress.Text.Split(' ')[0];
 
     // ---------------------------------------------------------------- internet hosting
@@ -622,7 +631,7 @@ internal sealed class MainForm : Form
         try
         {
             Directory.CreateDirectory(home);
-            File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", joinBox.Text.Trim(), hostAddress.Text == Internet ? "internet" : "lan" });
+            SaveSettings();
             if (hosting) await EnsureServerAsync();
             await SetupGameAsync();
             if (hosting)
@@ -669,6 +678,7 @@ internal sealed class MainForm : Form
             else draftHost = joinBox.Text.Trim();
             if (!await PortOpenAsync(draftHost))
                 throw new InvalidOperationException(hosting ? "the server did not start" : $"no server answers at {draftHost}. Is your friend hosting, and is the address right?");
+            if (!await SignInAsync()) return;
             connection.Text = hosting ? $"Hosting on {HostAddress}\n" + (hostAddress.Text == Internet ? internetNote : "Your friend chooses Join and enters that address.") : $"Connected to {draftHost}";
             copy.Visible = mac.Visible = hosting;
             connectPage.Visible = false;
@@ -777,14 +787,38 @@ internal sealed class MainForm : Form
 
     // ---------------------------------------------------------------- the draft
 
-    private async Task<string> AskAsync(string command)
+    // a draft command as the signed-in player (a server that only serves this PC takes the bare name)
+    private Task<string> AskAsync(string command) => SendAsync($"{(credential.Length > 0 ? credential : PlayerName)}\t{command}");
+
+    private async Task<string> SendAsync(string line)
     {
         using var client = new TcpClient();
         await client.ConnectAsync(draftHost, DraftPort);
         NetworkStream stream = client.GetStream();
-        await stream.WriteAsync(Encoding.UTF8.GetBytes($"{PlayerName}\t{command}\n"));
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return await reader.ReadToEndAsync();
+    }
+
+    // Without a typed password: the saved credential, if the server still takes it. With one: sign in, or make the account
+    // when the name is new. False = the player has something to fix (said in the status line).
+    private async Task<bool> SignInAsync()
+    {
+        if (!credential.StartsWith(PlayerName + ".", StringComparison.OrdinalIgnoreCase)) credential = "";
+        if (passBox.Text.Length == 0)
+        {
+            if (await AskAsync("lobby") != Refused) return true;
+            credential = "";
+            Say("Type your password. New here? Choose one (8 or more characters, used nowhere else) to create your account.");
+            return false;
+        }
+        string answer = await SendAsync($"{PlayerName}\tlogin {passBox.Text}");
+        if (answer == "error: no account has that name") answer = await SendAsync($"{PlayerName}\tregister {passBox.Text}");
+        if (!answer.StartsWith("ok ")) { Say("Could not sign in: " + Regex.Replace(answer, "^error: ", "")); return false; }
+        credential = answer[3..].Trim();
+        passBox.Text = "";
+        SaveSettings();
+        return true;
     }
 
     private async Task LobbyAsync(string command)
@@ -901,7 +935,7 @@ internal sealed class MainForm : Form
             info.ArgumentList.Add("-launch");
             info.Environment["HS_LOCAL_SERVER"] = "1";
             info.Environment["HS_LOCAL_SERVER_HOST"] = hosting ? "127.0.0.1" : draftHost;
-            info.Environment["HS_LOCAL_SERVER_ACCOUNT"] = PlayerName;
+            info.Environment["HS_LOCAL_SERVER_ACCOUNT"] = credential.Length > 0 ? credential : PlayerName; // the plugin logs in with it
             info.Environment["APPDATA"] = appData;
             info.Environment["LOCALAPPDATA"] = localAppData;
             Process.Start(info);

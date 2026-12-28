@@ -16,16 +16,24 @@ What it adds:
   players in a lobby are only matched with each other and wait for each other without a time limit. Players outside a
   lobby use the open queue (first two to press Play; the computer after 30 seconds alone).
 
-Tests: `dotnet test Server/tests/HsServer.Tests --filter ArenaLobbyTests` covers lobbies, the waiting queue, and two bot
-clients playing a whole two-player game over the network (no game client needed).
+- **Accounts with a password** (`Lobby/Logins.cs`): a server that is open to the network (`--host <address>`, or
+  `--login` on this PC) asks every player to sign in. A name is registered with a password (8+ characters, stored as a
+  salted PBKDF2 hash in the account's `auth.json`); signing in gives a credential `Name.expiry.signature`, valid 30 days,
+  that the lobby logon, the draft port, the web page and the shop all check. Five wrong passwords lock a name for a
+  minute. A server for this PC only (`--host 127.0.0.1`) still takes bare names.
+  Nothing is encrypted on the wire yet (TLS comes with hosting): use a password you use nowhere else.
 
-Planned for the public service, not built yet: real accounts and login, a rated queue (Elo), a turn timer and a
-reconnect window, hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
+Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests"` covers lobbies, the waiting
+queue, two bot clients playing a whole two-player game over the network (no game client needed), and who the login
+lets in.
+
+Planned for the public service, not built yet: a rated queue (Elo), a turn timer and a reconnect window, TLS and
+hosting on a Linux server, password change / reset, limits on new registrations. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.
 
 Not in this repository, by design: Hearthstone itself, the card database exported from your own game, accounts and run
 state, logs, and any built program. `setup.bat` builds those from your own installed game.
 
-Known gaps: no turn timer in 1v1, a disconnect counts as a concede, no login check (anyone who can reach the server can
-play as any name), run rewards are empty. The Mac path and internet hosting are untested.
+Known gaps: no turn timer in 1v1, a disconnect counts as a concede, run rewards are empty, passwords and
+credentials travel unencrypted, and the game client writes its credential into its own BepInEx log. The Mac path and internet hosting are untested.

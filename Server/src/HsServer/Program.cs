@@ -48,6 +48,9 @@ internal static class Program
     // The admin port always stays on loopback.
     internal static System.Net.IPAddress BindAddress = System.Net.IPAddress.Loopback;
     internal static string PublicHost = "127.0.0.1";
+    /// <summary>`--login`: ask for a signed-in player even when only this PC can connect (behind a proxy, or to try it).
+    /// A server open to the network always asks (Lobby/Logins.cs).</summary>
+    internal static bool RequireLogin;
     /// <summary>Two players who queue for an Arena game at the same time are matched against each other (`--host`).</summary>
     internal static bool TwoPlayers;
     /// <summary>How many players are logged in right now (set by Serve): with two or more, Arena players are matched too.</summary>
@@ -64,9 +67,10 @@ internal static class Program
             else
             {
                 BindAddress = System.Net.IPAddress.Any;
-                Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}: anyone who can reach this PC on ports 1119 / 3724 / 1122 can log in. Use it on a LAN or a private VPN only.");
+                Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}: players sign in with a name and password (nothing is encrypted on the wire: don't reuse a real password).");
             }
         }
+        RequireLogin = args.Contains("--login");
         Log.Verbose = args.Contains("--verbose");
         string root = ProjectRoot();
         bool noRecording = args.Contains("--no-recording");
@@ -305,7 +309,7 @@ internal static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         int adminPort = int.Parse(Option(args, "--admin-port") ?? Admin.AdminServer.DefaultPort.ToString());
         Admin.AdminConsole.Start(new Admin.AdminCommands(data), cts); // commands typed into this window
-        var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), Admin.ArenaServer.DefaultPort);
+        var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), data.Accounts.Logins, Admin.ArenaServer.DefaultPort);
         Task.WaitAll(
             new LobbyServer(context, lobbyPort).RunAsync(cts.Token),
             new Game.GameServer(allocations, gameOptions, gamePort).RunAsync(cts.Token),
