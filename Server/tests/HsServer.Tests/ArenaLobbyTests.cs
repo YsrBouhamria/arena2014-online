@@ -38,18 +38,37 @@ public class ArenaLobbyTests(ITestOutputHelper output)
     public void Queue_pairs_only_within_the_same_key()
     {
         var queue = new PairQueue<string>();
-        Assert.Null(queue.Enqueue("", "open1", _ => true));
-        Assert.Null(queue.Enqueue("ABCDE", "ann", _ => true));             // a lobby player is not paired with the open queue
-        Assert.Equal("ann", queue.Enqueue("ABCDE", "bob", _ => true));
-        Assert.Null(queue.Enqueue("ABCDE", "cid", _ => true));             // the pair left the queue
-        Assert.Equal("open1", queue.Enqueue("", "open2", _ => true));
+        Assert.Null(queue.Enqueue("", "open1", _ => 0));
+        Assert.Null(queue.Enqueue("ABCDE", "ann", _ => 0));                // a lobby player is not paired with the open queue
+        Assert.Equal("ann", queue.Enqueue("ABCDE", "bob", _ => 0));
+        Assert.Null(queue.Enqueue("ABCDE", "cid", _ => 0));                // the pair left the queue
+        Assert.Equal("open1", queue.Enqueue("", "open2", _ => 0));
 
-        Assert.Null(queue.Enqueue("", "gone", _ => true));
-        Assert.Null(queue.Enqueue("", "next", w => w != "gone"));          // a disconnected waiter is dropped, not paired
-        Assert.True(queue.Remove("next"));
-        Assert.False(queue.Remove("next"));
-        queue.RemoveWhere(w => w == "cid");
-        Assert.Null(queue.Enqueue("ABCDE", "dan", _ => true));
+        Assert.Null(queue.Enqueue("", "phone", _ => 0));
+        Assert.Null(queue.Enqueue("", "pc", w => w == "phone" ? null : 0)); // the same account twice: both go on waiting
+        Assert.True(queue.Remove("phone"));
+        Assert.False(queue.Remove("phone"));
+        queue.RemoveWhere(w => w is "cid" or "pc");
+        Assert.Null(queue.Enqueue("ABCDE", "dan", _ => 0));
+        Assert.Null(queue.Enqueue("", "eve", _ => 0));
+    }
+
+    [Fact]
+    public void Queue_pairs_the_nearest_rating_and_reaches_further_with_time()
+    {
+        var rating = new Dictionary<string, int> { ["low"] = 900, ["mid"] = 1080, ["high"] = 1500, ["me"] = 1100 };
+        double reach = 0;
+        Func<string, double?> From(string me) => w => Math.Abs(rating[me] - rating[w]) is var d && d <= reach ? d : null;
+        var queue = new PairQueue<string>();
+        foreach (string p in new[] { "low", "mid", "high" }) Assert.Null(queue.Enqueue("", p, From(p))); // too far apart: three wait at once
+        reach = Matchmaker.RatingReach(0);
+        Assert.Equal("mid", queue.Enqueue("", "me", From("me")));          // not "low", who waited longer
+        reach = Matchmaker.RatingReach(10);
+        Assert.Null(queue.Retry("high", From("high")));                    // 600 apart, 300 allowed
+        Assert.Null(queue.Retry("mid", From("mid")));                      // already playing
+        reach = Matchmaker.RatingReach(30);
+        Assert.Equal("low", queue.Retry("high", From("high")));            // at the end anyone is better than the computer
+        Assert.False(queue.Remove("high"));
     }
 
     [Theory]

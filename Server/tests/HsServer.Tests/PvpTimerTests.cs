@@ -14,8 +14,8 @@ namespace HsServer.Tests;
 [Collection("bind address")]
 public class PvpTimerTests(ITestOutputHelper output)
 {
-    private enum Kind { Plays, Idle, DropsAndReturns, ReturnsBeforeDropping, DropsForGood }
-    private sealed record Seen(bool Over, bool Rope, int Choices);
+    private enum Kind { Plays, Idle, DropsAndReturns, ReturnsBeforeDropping, DropsForGood, NeverComes, LeavesBeforeTheStart, ComesLate }
+    private sealed record Seen(bool Over, bool Rope, int Choices, List<int> Ropes = null!);
 
     [Fact]
     public async Task A_player_who_never_answers_is_timed_out_turn_after_turn()
@@ -25,6 +25,38 @@ public class PvpTimerTests(ITestOutputHelper output)
         Assert.True(seen[1].Rope, "the idle player is shown the rope");
         Assert.True(seen[0].Rope, "and so is the opponent");
         Assert.NotEqual(won[0], won[1]);
+        // 19 seconds of rope at the end of the first turn; after a turn nobody touched, the next one is 7 seconds in all
+        Assert.Equal(19, seen[1].Ropes[0]);
+        Assert.True(seen[1].Ropes.Count > 2);
+        Assert.All(seen[1].Ropes.Skip(1), s => Assert.Equal(RopeClock.IdleFuseSeconds, s));
+    }
+
+    [Theory]
+    [InlineData(Kind.NeverComes)]
+    [InlineData(Kind.LeavesBeforeTheStart)]
+    public async Task A_player_whose_opponent_never_comes_gets_the_win(object kind)
+    {
+        var (won, seen, ratings) = await PlayAsync(Kind.Plays, (Kind)kind, fastClock: true);
+        Assert.True(seen[0].Over, "the game starts and ends without the other one");
+        Assert.Equal((true, false), (won[0], won[1]));
+        Assert.Equal((1016, 984), (ratings.Of("Ann").Rating, ratings.Of("Bob").Rating));
+    }
+
+    [Fact]
+    public async Task A_player_who_comes_after_the_game_started_without_them_plays()
+    {
+        var (won, seen, _) = await PlayAsync(Kind.Plays, Kind.ComesLate, fastClock: true, speed: 60);
+        Assert.All(seen, s => Assert.True(s.Over));
+        Assert.True(seen[1].Choices > 0, "the late player gets their turns");
+        Assert.NotEqual(won[0], won[1]);
+    }
+
+    [Fact]
+    public async Task A_game_nobody_comes_to_ends_without_a_result()
+    {
+        var (won, _, ratings) = await PlayAsync(Kind.NeverComes, Kind.NeverComes, fastClock: true);
+        Assert.Equal((null, null), (won[0], won[1]));
+        Assert.Equal((0, 0), (ratings.Of("Ann").Games, ratings.Of("Bob").Games));
     }
 
     [Theory]
@@ -56,7 +88,7 @@ public class PvpTimerTests(ITestOutputHelper output)
         Assert.Equal((0, 0), (ratings.Of("Ann").Games, ratings.Of("Bob").Games));
     }
 
-    private async Task<(bool?[] Won, Seen[] Seen, HsServer.Lobby.Ratings Ratings)> PlayAsync(Kind first, Kind second, bool fastClock)
+    private async Task<(bool?[] Won, Seen[] Seen, HsServer.Lobby.Ratings Ratings)> PlayAsync(Kind first, Kind second, bool fastClock, int speed = 400)
     {
         CardDb cards = CardDb.Load(CardDb.FindDefaultDir(TestEnvironment.ProjectRoot));
         var setup = new EngineSetup
@@ -72,7 +104,7 @@ public class PvpTimerTests(ITestOutputHelper output)
         {
             DateTime start = DateTime.UtcNow;
             var watch = Stopwatch.StartNew();
-            pvp.Now = () => start + watch.Elapsed * 400;
+            pvp.Now = () => start + watch.Elapsed * speed;
             pvp.TickEvery = TimeSpan.FromMilliseconds(5);
         }
         GameAllocation a = allocations.Allocate(260, null), b = allocations.Allocate(260, null);
@@ -86,6 +118,7 @@ public class PvpTimerTests(ITestOutputHelper output)
         pvp.Result = ratings.Rated("Ann", "Bob", rated: true);
         var reported = new TaskCompletionSource();
         pvp.Release = () => reported.TrySetResult();
+        pvp.Open("test"); // as the matchmaker does
         int port = FreePort();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         Task server = new GameServer(allocations, new GameOptions(), port).RunAsync(cts.Token);
@@ -116,25 +149,34 @@ public class PvpTimerTests(ITestOutputHelper output)
     // after three turns and then comes back or not.
     private static async Task<Seen> Bot(GameAllocation game, int seat, int port, Kind kind, CancellationToken ct)
     {
+        if (kind == Kind.NeverComes) return new Seen(false, false, 0, new());
+        if (kind == Kind.ComesLate) await Task.Delay(1500, ct); // 90 game seconds: the game started without them after 60
         var tcp = new TcpClient();
+        var ropes = new List<int>();
         try
         {
             NetworkStream s = await ConnectAsync(tcp, game, port, ct);
+            if (kind == Kind.LeavesBeforeTheStart) return new Seen(false, false, 0, ropes); // connected, but gone before asking for the game
             await Write(s, new GetGameState());
             int choices = 0;
-            bool over = false, rope = false;
+            bool over = false, rope = false, myTurn = false;
             while (!over)
             {
                 IProtoBuf packet = await Read(s, ct);
+                if (packet is AllOptions) myTurn = true;
+                else if (packet is TurnTimer { Show: true } && !myTurn) { rope = true; continue; }
                 if (packet is PowerHistory history)
+                {
                     over = history.List.Any(d => d.TagChange is { } t && t.Tag == (int)GAME_TAG.STATE && t.Value == (int)TAG_STATE.COMPLETE);
-                else if (packet is TurnTimer { Show: true }) rope = true;
+                    if (history.List.Any(d => d.TagChange is { } t && t.Tag == (int)GAME_TAG.TURN)) myTurn = false;
+                }
+                else if (packet is TurnTimer { Show: true } t) { rope = true; if (kind == Kind.Idle && myTurn) ropes.Add(t.Seconds); }
                 else if (kind == Kind.Idle) { }
                 else if (packet is EntityChoices ec && ec.PlayerId == seat)
                     await Write(s, new ChooseEntities { Id = ec.Id, Entities = ec.Entities.Take(Math.Max(ec.CountMin, Math.Min(ec.CountMax, ec.Entities.Count))).ToList() });
                 else if (packet is AllOptions options)
                 {
-                    if (++choices == 3 && kind == Kind.DropsForGood) return new Seen(false, rope, choices);
+                    if (++choices == 3 && kind == Kind.DropsForGood) return new Seen(false, rope, choices, ropes);
                     if (choices == 3 && kind is Kind.DropsAndReturns or Kind.ReturnsBeforeDropping)
                     {
                         // these options go unanswered: the game sends them again to the new connection
@@ -149,7 +191,7 @@ public class PvpTimerTests(ITestOutputHelper output)
                     await Write(s, new ChooseOption { Id = options.Id, Index = 0, Target = 0, SubOption = -1, Position = 0 });
                 }
             }
-            return new Seen(over, rope, choices);
+            return new Seen(over, rope, choices, ropes);
         }
         finally { tcp.Dispose(); }
     }

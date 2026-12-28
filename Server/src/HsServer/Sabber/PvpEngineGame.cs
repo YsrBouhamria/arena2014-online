@@ -61,7 +61,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
         return packet;
     }
 
-    public void Start()
+    private void Start()
     {
         SabberEngineGame.EnsureCards(CardDb.FindDefaultDir(Program.ProjectRoot()));
         Card hero1 = SabberEngineGame.HeroCard(setup.Human.HeroCardId), hero2 = SabberEngineGame.HeroCard(setup.Opponent.HeroCardId);
@@ -93,8 +93,40 @@ internal sealed class PvpEngineGame(EngineSetup setup)
         Flush();
     }
 
+    /// <summary>Everything that changes the game goes through here, so that a journal of it plays the same game again
+    /// (Game/GameJournal.cs). False: refused, nothing changed.</summary>
+    public bool Apply(GameJournal.Move m)
+    {
+        switch (m.Do)
+        {
+            case "start": Start(); return true;
+            case "resume": Resume(m.Seat); return true;
+            case "resend": Resend(m.Seat); return true;
+            case "choose": return Choose(m.Seat, m.Id, m.Entities);
+            case "option": return Option(m.Seat, m.Id, m.Index, m.Target, m.Position, m.SubOption);
+            case "timeout": TimeOut(m.Seat); return true;
+            case "mulligan": MulliganTimeOut(); return true;
+            case "concede": Concede(m.Seat); return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>A number for the position: every entity's card, zone, place and main stats.</summary>
+    public int Check()
+    {
+        unchecked
+        {
+            int h = full.Count;
+            foreach (var (id, e) in game.IdEntityDic) // (a list by id: always the same order)
+                foreach (int part in new[] { id, e.Card?.AssetId ?? 0, (int)(e.Zone?.Type ?? 0), e.ZonePosition, e[GameTag.DAMAGE], e[GameTag.ATK], e[GameTag.HEALTH], e[GameTag.COST] })
+                    h = h * 31 + part;
+            return h;
+        }
+    }
+    private List<IPowerHistoryEntry> full => game.PowerHistory.Full;
+
     /// <summary>The player's answer to an entity choice (mulligan, Discover...). False if it matches no open choice of theirs.</summary>
-    public bool Choose(int seat, int choiceId, List<int> entities)
+    private bool Choose(int seat, int choiceId, List<int> entities)
     {
         Seat s = seats[seat - 1];
         if (s.Open is not var (id, choice) || id != choiceId) return false;
@@ -121,7 +153,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     }
 
     /// <summary>The player's ChooseOption. False if it matches none of their current options (call <see cref="Resend"/>).</summary>
-    public bool Option(int seat, int id, int index, int target, int position, int subOption)
+    private bool Option(int seat, int id, int index, int target, int position, int subOption)
     {
         Seat s = seats[seat - 1];
         if (Over || id != s.OptionsId || s.Sent == null || index < 0 || index >= s.Sent.PowerOptionList.Count) return false;
@@ -138,7 +170,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
         return true;
     }
 
-    public void Resend(int seat)
+    private void Resend(int seat)
     {
         seats[seat - 1].Sent = null;
         Flush();
@@ -156,7 +188,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     }
 
     /// <summary>Time ran out on the seat's turn: an open choice takes its first option, then the turn ends.</summary>
-    public void TimeOut(int seat)
+    private void TimeOut(int seat)
     {
         if (Over) return;
         Seat s = seats[seat - 1];
@@ -171,13 +203,13 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     public bool InMulligan => Started && !Over && seats.Any(s => s.Me.Choice?.ChoiceType == ChoiceType.MULLIGAN);
 
     /// <summary>Time ran out on the mulligan: whoever has not answered keeps all their cards.</summary>
-    public void MulliganTimeOut()
+    private void MulliganTimeOut()
     {
         foreach (Seat s in seats)
             if (s.Open is var (id, choice) && choice.ChoiceType == ChoiceType.MULLIGAN) Choose(s.Id, id, choice.Choices.ToList());
     }
 
-    public void Concede(int seat)
+    private void Concede(int seat)
     {
         if (Over) return;
         Run(ConcedeTask.Any(seats[seat - 1].Me), $"player {seat} concedes");
@@ -185,7 +217,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     }
 
     /// <summary>The player's client asked for the game again (a reconnect): the game as it is now, then their choice or options.</summary>
-    public void Resume(int seat)
+    private void Resume(int seat)
     {
         Seat s = seats[seat - 1];
         s.Outbox.Clear();

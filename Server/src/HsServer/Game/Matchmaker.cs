@@ -16,7 +16,8 @@ internal sealed record QueueRequest(long Scenario, long GameType, long DeckId, l
 /// </summary>
 internal sealed class Matchmaker(
     GameAllocations allocations, IReadOnlyList<RecordedMatch> matches, int gamePort,
-    Func<QueueRequest, EngineSetup> engineFactory = null, Func<QueueRequest, GameOutcome, Task> gameOver = null, Ratings ratings = null) : IMatchmaker
+    Func<QueueRequest, EngineSetup> engineFactory = null, Func<QueueRequest, GameOutcome, Task> gameOver = null, Ratings ratings = null,
+    string gamesDir = null) : IMatchmaker
 {
     private long nextRequestId = DateTime.UtcNow.Ticks;
 
@@ -54,17 +55,17 @@ internal sealed class Matchmaker(
         await session.ReplyAsync(header, new QueueMatchmakingResponse { RequestId = requestId });
 
         // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
-        // queue for the Arena are matched against each other; a player nobody joins within FriendWaitSeconds plays the AI.
+        // queue for the Arena are matched against each other, the nearest rating first (the allowed distance grows while they
+        // wait: RatingReach); a player nobody joins within FriendWaitSeconds plays the AI.
         // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit.
         string lobby = ArenaLobbies.Shared.CodeOf(queued.Player?.Name);
         if (lobby != null && ArenaLobbies.Shared.Members(lobby).Count < ArenaLobbies.Size) lobby = null; // alone in it: the open queue
         if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
             (lobby != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
         {
-            var me = new Waiting(session, requestId, queued, engine);
-            // ponytail: the open queue pairs the first two players, whatever their ratings; pair by rating distance once
-            // there are enough players that more than one waits at a time
-            Waiting other = waiting.Enqueue(lobby ?? "", me, w => w.Session != session && w.Session.Open);
+            var me = new Waiting(session, requestId, queued, engine, ratings?.Of(queued.Player?.Name ?? "").Rating ?? 0, DateTime.UtcNow);
+            waiting.RemoveWhere(w => !w.Session.Open || w.Session == session);
+            Waiting other = waiting.Enqueue(lobby ?? "", me, w => Distance(me, w, lobby != null));
             if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
             if (lobby != null)
             {
@@ -72,21 +73,47 @@ internal sealed class Matchmaker(
                 return;
             }
             Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(FriendWaitSeconds));
-                if (!waiting.Remove(me)) return;
-                try { await StartAsync(me.Session, me.RequestId, me.Queued, me.Engine, null); }
-                catch (Exception e) { Log.Error("matchmaking", "starting the game against the AI failed: " + e); }
-            });
+            _ = Task.Run(() => WaitAsync(me));
             return;
         }
         await StartAsync(session, requestId, queued, engine, match);
     }
 
     private const int FriendWaitSeconds = 30;
-    private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine);
+    private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, DateTime Since);
     private readonly PairQueue<Waiting> waiting = new();
+
+    /// <summary>How far apart two ratings may be after the longer of the two waits: 100, 20 more each second, and anyone at
+    /// the end (a player far away is a better opponent than the computer).</summary>
+    internal static double RatingReach(double waitedSeconds) =>
+        waitedSeconds >= FriendWaitSeconds - 1 ? double.PositiveInfinity : 100 + 20 * Math.Max(0, waitedSeconds);
+
+    private static double? Distance(Waiting me, Waiting other, bool lobby)
+    {
+        if (other.Session == me.Session || !other.Session.Open) return null;
+        if (me.Queued.Player != null && me.Queued.Player == other.Queued.Player) return null; // one account on two devices
+        double apart = lobby ? 0 : Math.Abs(me.Rating - other.Rating);
+        double waited = (DateTime.UtcNow - (me.Since < other.Since ? me.Since : other.Since)).TotalSeconds;
+        return apart <= RatingReach(waited) ? apart : null;
+    }
+
+    // The open queue: look again each second, as the allowed distance grows; nobody came: the AI.
+    private async Task WaitAsync(Waiting me)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(1000);
+                bool last = (DateTime.UtcNow - me.Since).TotalSeconds >= FriendWaitSeconds;
+                if (me.Session.Open && waiting.Retry(me, w => Distance(me, w, false)) is { } other) { await StartTwoPlayersAsync(other, me, rated: true); return; }
+                if (!last && me.Session.Open) continue; // (paired by the other one meanwhile: the last look finds that out)
+                if (waiting.Remove(me) && me.Session.Open) await StartAsync(me.Session, me.RequestId, me.Queued, me.Engine, null);
+                return;
+            }
+        }
+        catch (Exception e) { Log.Error("matchmaking", "starting the game failed: " + e); }
+    }
 
     // One player's game against the engine (or a replay): allocate it and tell the client where to connect.
     private async Task StartAsync(LobbySession session, RequestId requestId, QueueRequest queued, EngineSetup engine, RecordedMatch match)
@@ -109,23 +136,64 @@ internal sealed class Matchmaker(
             Cards = a.Engine.Cards, Scenario = a.Engine.Scenario, Rules = RulesEngine.Sabber, GameSetupBody = a.Engine.GameSetupBody,
             Human = a.Engine.Human, Opponent = b.Engine.Human, TurnTimer = true, Arena = true,
         };
-        var pvp = new PvpGame(setup);
         GameAllocation ga = allocations.Allocate(a.Queued.Scenario, null), gb = allocations.Allocate(b.Queued.Scenario, null);
-        ga.Pvp = gb.Pvp = pvp;
-        ga.Seat = 1; gb.Seat = 2;
-        ga.GameType = a.Queued.GameType; gb.GameType = b.Queued.GameType;
-        ga.Player = a.Queued.Player?.Name; gb.Player = b.Queued.Player?.Name; // the login offers the game back after a lost connection
-        if (gameOver != null)
-        {
-            pvp.Finished[0] = outcome => gameOver(a.Queued, outcome);
-            pvp.Finished[1] = outcome => gameOver(b.Queued, outcome);
-        }
-        pvp.Result = ratings?.Rated(a.Queued.Player?.Name, b.Queued.Player?.Name, rated);
-        pvp.Release = () => { allocations.Remove(ga); allocations.Remove(gb); };
-        await SendResultAsync(a.Session, a.RequestId, ga);
-        await SendResultAsync(b.Session, b.RequestId, gb);
+        PvpGame pvp = Wire(new PvpGame(setup), ga, gb, a.Queued, b.Queued, rated);
+        if (gamesDir != null)
+            pvp.Journal = GameJournal.Create(gamesDir, new GameJournal.Header(DateTime.UtcNow, setup.Seed, setup.Scenario, setup.GameSetupBody, rated,
+                GameJournal.SeatOf(ga, a.Queued, setup.Human), GameJournal.SeatOf(gb, b.Queued, setup.Opponent)));
+        pvp.Open($"g{ga.GameHandle}/{gb.GameHandle}"); // from now on someone who never comes loses (PvpGame.StartWindow)
+        foreach (var (w, game) in new[] { (a, ga), (b, gb) })
+            try { await SendResultAsync(w.Session, w.RequestId, game); }
+            catch (Exception e) { Log.Warn("matchmaking", $"{w.Queued.Player?.Name ?? "?"} left the lobby before the game: {e.Message}"); } // the other one still plays
         Log.Info("matchmaking", $"two players: {a.Queued.Player?.Name ?? "?"} ({setup.Human.HeroCardId}) vs {b.Queued.Player?.Name ?? "?"} ({setup.Opponent.HeroCardId}) " +
                                 $"-> games {ga.GameHandle} / {gb.GameHandle}{(pvp.Result != null ? " (rated)" : "")}");
+    }
+
+    // What both a new and a restored game need: who sits where, and what happens when it ends.
+    private PvpGame Wire(PvpGame pvp, GameAllocation ga, GameAllocation gb, QueueRequest a, QueueRequest b, bool rated)
+    {
+        ga.Pvp = gb.Pvp = pvp;
+        ga.Seat = 1; gb.Seat = 2;
+        ga.GameType = a.GameType; gb.GameType = b.GameType;
+        ga.Player = a.Player?.Name; gb.Player = b.Player?.Name; // the login offers the game back after a lost connection
+        if (gameOver != null)
+        {
+            pvp.Finished[0] = outcome => gameOver(a, outcome);
+            pvp.Finished[1] = outcome => gameOver(b, outcome);
+        }
+        pvp.Result = ratings?.Rated(ga.Player, gb.Player, rated);
+        pvp.Release = () => { allocations.Remove(ga); allocations.Remove(gb); };
+        return pvp;
+    }
+
+    /// <summary>The two-player games a stopped server left behind, played again from their journals up to where they were. Both
+    /// players then have the reconnect window to come back. A game that can't be restored ends without a result.</summary>
+    public void Restore(Engine.CardDb cards, AccountStore accounts)
+    {
+        foreach (GameJournal journal in GameJournal.Left(gamesDir))
+        {
+            try
+            {
+                var h = journal.Start;
+                if (DateTime.UtcNow - journal.LastWrite > GameJournal.KeepFor) throw new InvalidDataException("too long ago");
+                var setup = new EngineSetup
+                {
+                    Cards = cards, Scenario = h.Scenario, Rules = RulesEngine.Sabber, GameSetupBody = h.GameSetupBody, Seed = h.Seed,
+                    Human = h.One.Setup, Opponent = h.Two.Setup, TurnTimer = true, Arena = true,
+                };
+                GameAllocation ga = h.One.Allocation(), gb = h.Two.Allocation();
+                PvpGame pvp = Wire(new PvpGame(setup), ga, gb, h.One.Queued(accounts), h.Two.Queued(accounts), h.Rated);
+                pvp.Replay(journal, $"g{ga.GameHandle}/{gb.GameHandle}");
+                allocations.Restore(ga);
+                allocations.Restore(gb);
+                Log.Info("matchmaking", $"game restored: {ga.Player ?? "?"} vs {gb.Player ?? "?"} -> games {ga.GameHandle} / {gb.GameHandle}, {journal.Moves.Count} moves");
+            }
+            catch (Exception e)
+            {
+                Log.Warn("matchmaking", $"a two-player game from before the restart ends without a result: {e.Message}");
+                journal.Delete();
+            }
+        }
     }
 
     private async Task SendResultAsync(LobbySession session, RequestId requestId, GameAllocation game)

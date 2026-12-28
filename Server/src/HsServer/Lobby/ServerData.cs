@@ -64,7 +64,7 @@ internal sealed class ServerData
         if (noRecording)
         {
             reference = null;
-            recorder = captures = Path.Combine(root, "Server", "state", "no-recordings"); // (never created: nothing found)
+            recorder = captures = Path.Combine(Program.StateDir(root), "no-recordings"); // (never created: nothing found)
         }
         else
         {
@@ -101,7 +101,7 @@ internal sealed class ServerData
         // login's list pinned to its recording clock, plus the admin's changes (Server/state/events.json).
         string dbfDir = Engine.CardDb.FindDefaultDir(root);
         var calendar = new EventCalendar(Path.Combine(dbfDir, "EventMap.json"), EventCalendar.FromRecording(reference),
-            Path.Combine(root, "Server", "state", "events.json"));
+            Path.Combine(Program.StateDir(root), "events.json"));
         // Card data (client DBF): crafting values, the free Core set every player owns (2 copies, legendaries 1): the
         // cards in Core right now (CardSetTiming on the calendar: it rotates with its events, whatever the card id).
         var cards = Engine.CardDb.Load(dbfDir);
@@ -125,8 +125,8 @@ internal sealed class ServerData
                 c714 == null ? null : PegasusPackets.Deserialize<PegasusUtil.SecondaryClientStateResponse>(c714).SecondaryState?.GameCurrencyStates);
         }
         // Player accounts (B1): Server/state/accounts/<name>/ — the old Server/state/decks.bin is copied into "default".
-        var accounts = new AccountStore(Path.Combine(root, "Server", "state", noRecording ? "accounts-norecording" : "accounts"), account, SeedSaveData, SeedDecks,
-            legacyDecks: noRecording ? null : Path.Combine(root, "Server", "state", "decks.bin")) { SeedCollection = SeedCollection, Grants = grantedCards };
+        var accounts = new AccountStore(Path.Combine(Program.StateDir(root), noRecording ? "accounts-norecording" : "accounts"), account, SeedSaveData, SeedDecks,
+            legacyDecks: noRecording ? null : Path.Combine(Program.StateDir(root), "decks.bin")) { SeedCollection = SeedCollection, Grants = grantedCards };
 
         var shop = HsServer.Shop.ShopCatalog.FromRecording(reference);
         var boosters = new BoosterRules(dbfDir, cards, crafting, calendar);
@@ -146,7 +146,7 @@ internal sealed class ServerData
             RewardTracks = rewardTracks,
             Heist = heist,
             LuckyDraw = new LuckyDraws(new LuckyDrawRules(dbfDir), calendar, rewardTracks),
-            Ranked = new RankedLadder(rankedRules, null, new RankedLeaderboard(Path.Combine(root, "Server", "state", "ranked-leaderboard.json")),
+            Ranked = new RankedLadder(rankedRules, null, new RankedLeaderboard(Path.Combine(Program.StateDir(root), "ranked-leaderboard.json")),
                 new RankedSeasonRewards(dbfDir, rankedRules.LeagueId)),
             BlackMarket = new BlackMarkets(new BlackMarketRules(dbfDir, Path.Combine(root, "Server", "data", "black-market-start-prices.tsv")), calendar, rewardTracks, startingItems: BlackMarkets.LatestRecordedItems(
                 Recording.FindSessions(captures).Where(s => !s.Contains("local-test", StringComparison.OrdinalIgnoreCase)))),

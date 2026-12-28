@@ -47,6 +47,13 @@ internal sealed class GameAllocations
         return a;
     }
 
+    /// <summary>Local addition: a game from before a server restart (Matchmaker.Restore), under the handle its clients know.</summary>
+    public void Restore(GameAllocation a)
+    {
+        byHandle[a.GameHandle] = a;
+        nextHandle = Math.Max(nextHandle, a.GameHandle); // (before the server listens: nothing else allocates yet)
+    }
+
     public GameAllocation Claim(int handle, string password) =>
         byHandle.TryGetValue(handle, out var a) && a.Password == password ? a : null;
 

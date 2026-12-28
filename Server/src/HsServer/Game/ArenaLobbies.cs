@@ -58,35 +58,49 @@ internal sealed class ArenaLobbies
     }
 }
 
-/// <summary>Who is waiting for an opponent, per queue key ("" = the open queue, otherwise a lobby code): at most one per key.</summary>
+/// <summary>Who is waiting for an opponent, per queue key ("" = the open queue, otherwise a lobby code). "distance" says how
+/// good a partner someone is (0 = best), or null: not a partner for now (they go on waiting).</summary>
 internal sealed class PairQueue<T> where T : class
 {
-    private readonly Dictionary<string, T> waiting = new();
+    private readonly List<(string Key, T Item)> waiting = new();
 
-    /// <summary>The one already waiting under <paramref name="key"/> (who then stops waiting), or null: then <paramref name="item"/> waits.</summary>
-    public T Enqueue(string key, T item, Func<T, bool> usable)
+    private T TakeNearest(string key, T item, Func<T, double?> distance)
+    {
+        T best = waiting.Where(p => p.Key == key && p.Item != item).Select(p => (p.Item, D: distance(p.Item)))
+            .Where(p => p.D != null).OrderBy(p => p.D).FirstOrDefault().Item; // (equally near: who waited longest)
+        if (best != null) waiting.RemoveAll(p => p.Item == best || p.Item == item);
+        return best;
+    }
+
+    /// <summary>The nearest partner waiting under <paramref name="key"/> (who then stops waiting), or null: then <paramref name="item"/> waits.</summary>
+    public T Enqueue(string key, T item, Func<T, double?> distance)
     {
         lock (waiting)
         {
-            if (waiting.Remove(key, out T other) && usable(other)) return other;
-            waiting[key] = item;
-            return null;
+            T other = TakeNearest(key, item, distance);
+            if (other == null) waiting.Add((key, item));
+            return other;
+        }
+    }
+
+    /// <summary>Look again for someone still waiting: their nearest partner (both stop waiting), or null.</summary>
+    public T Retry(T item, Func<T, double?> distance)
+    {
+        lock (waiting)
+        {
+            int at = waiting.FindIndex(p => p.Item == item);
+            return at < 0 ? null : TakeNearest(waiting[at].Key, item, distance);
         }
     }
 
     /// <summary>True when <paramref name="item"/> was still waiting (it no longer is).</summary>
     public bool Remove(T item)
     {
-        lock (waiting)
-        {
-            string key = waiting.FirstOrDefault(p => p.Value == item).Key;
-            return key != null && waiting.Remove(key);
-        }
+        lock (waiting) return waiting.RemoveAll(p => p.Item == item) > 0;
     }
 
     public void RemoveWhere(Func<T, bool> match)
     {
-        lock (waiting)
-            foreach (string key in waiting.Where(p => match(p.Value)).Select(p => p.Key).ToList()) waiting.Remove(key);
+        lock (waiting) waiting.RemoveAll(p => match(p.Item));
     }
 }

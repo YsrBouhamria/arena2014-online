@@ -51,6 +51,9 @@ internal static class Program
     /// <summary>`--login`: ask for a signed-in player even when only this PC can connect (behind a proxy, or to try it).
     /// A server open to the network always asks (Lobby/Logins.cs).</summary>
     internal static bool RequireLogin;
+    /// <summary>`--state <folder>`: where accounts, runs and games in progress are kept (default Server/state).</summary>
+    internal static string StateOption;
+    internal static string StateDir(string root) => StateOption ?? Path.Combine(root, "Server", "state");
     /// <summary>Two players who queue for an Arena game at the same time are matched against each other (`--host`).</summary>
     internal static bool TwoPlayers;
     /// <summary>How many players are logged in right now (set by Serve): with two or more, Arena players are matched too.</summary>
@@ -71,6 +74,7 @@ internal static class Program
             }
         }
         RequireLogin = args.Contains("--login");
+        StateOption = Option(args, "--state") is string state ? Path.GetFullPath(state) : null;
         Log.Verbose = args.Contains("--verbose");
         string root = ProjectRoot();
         bool noRecording = args.Contains("--no-recording");
@@ -117,7 +121,7 @@ internal static class Program
         // the scenario's adventure (client Scenario.AdventureId): 2 = Practice, other > 0 = an adventure (solo)
         var scenarioAdventure = LoadScenarioField(Path.Combine(dbfDir, "Scenario.json"), "AdventureId");
         // local addition: the Arena with the 2014 card pool (Lobby/ArenaDrafts.cs)
-        var arena = Lobby.ArenaDrafts.Shared = new Lobby.ArenaDrafts(Path.Combine(root, "Server", "state", "arena"));
+        var arena = Lobby.ArenaDrafts.Shared = new Lobby.ArenaDrafts(Path.Combine(StateDir(root), "arena"));
         Func<Game.QueueRequest, Game.EngineSetup> engineFactory = null;
         if (gameOptions.UseEngine)
         {
@@ -222,9 +226,11 @@ internal static class Program
             };
         }
         var allocations = new Game.GameAllocations();
+        var matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver, accounts.Ratings, Path.Combine(StateDir(root), "games"));
+        if (gameOptions.UseEngine) matchmaker.Restore(cards, accounts); // two-player games a stopped server left behind
         var context = new LobbyContext
         {
-            Account = account, SaveData = defaultPlayer.SaveData, Decks = decks, Matchmaker = new Game.Matchmaker(allocations, matches, gamePort, engineFactory, GameOver, accounts.Ratings),
+            Account = account, SaveData = defaultPlayer.SaveData, Decks = decks, Matchmaker = matchmaker,
             GrantedCards = grantedCards, Accounts = accounts, Crafting = crafting, Calendar = calendar, Boosters = data.Boosters,
             Orders = data.Orders, RewardTracks = data.RewardTracks, Zilliax = data.Zilliax, Quests = data.Quests, LuckyDraw = data.LuckyDraw, BlackMarket = data.BlackMarket, Ranked = data.Ranked, Heist = data.Heist, Arena = arena,
             // (2026-10-09, user: "report it as owned so it shows up") Naxxramas's wings (client Wing.json, adventure 3)
@@ -309,12 +315,12 @@ internal static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         int adminPort = int.Parse(Option(args, "--admin-port") ?? Admin.AdminServer.DefaultPort.ToString());
         Admin.AdminConsole.Start(new Admin.AdminCommands(data), cts); // commands typed into this window
-        var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), data.Accounts.Logins, Admin.ArenaServer.DefaultPort);
+        var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), data.Accounts.Logins, int.Parse(Option(args, "--draft-port") ?? Admin.ArenaServer.DefaultPort.ToString()));
         Task.WaitAll(
             new LobbyServer(context, lobbyPort).RunAsync(cts.Token),
             new Game.GameServer(allocations, gameOptions, gamePort).RunAsync(cts.Token),
             arenaServer.RunAsync(cts.Token), // local addition
-            new Admin.DraftWeb(arenaServer, Admin.DraftWeb.DefaultPort).RunAsync(cts.Token), // local addition (Mac players)
+            new Admin.DraftWeb(arenaServer, int.Parse(Option(args, "--web-port") ?? Admin.DraftWeb.DefaultPort.ToString())).RunAsync(cts.Token), // local addition (Mac players)
             new Admin.AdminServer(new Admin.AdminCommands(data), adminPort).RunAsync(cts.Token),
             new Shop.CommerceServer(data, data.Shop, int.Parse(Option(args, "--shop-port") ?? Shop.CommerceServer.DefaultPort.ToString())).RunAsync(cts.Token));
         return 0;
