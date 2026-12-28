@@ -152,11 +152,23 @@ internal sealed class Logins(AccountStore accounts)
             }
             failures.Remove(name);
             problem = null;
-            string canonical = accounts.Get(name).Name;
-            long expiry = DateTimeOffset.UtcNow.Add(Lifetime).ToUnixTimeSeconds();
-            Log.Info("accounts", $"{canonical} signed in");
-            return $"{canonical}.{expiry}.{Sign(canonical, expiry, auth)}";
+            Log.Info("accounts", $"{accounts.Get(name).Name} signed in");
+            return Issue(name, auth);
         }
+    }
+
+    private string Issue(string name, Auth auth)
+    {
+        string canonical = accounts.Get(name).Name;
+        long expiry = DateTimeOffset.UtcNow.Add(Lifetime).ToUnixTimeSeconds();
+        return $"{canonical}.{expiry}.{Sign(canonical, expiry, auth)}";
+    }
+
+    /// <summary>A credential for another 30 days, for a player who is signed in (the launcher asks at each connect, so playing
+    /// keeps a player signed in). A stolen credential lasts as long too: until the password is changed or reset.</summary>
+    public string Renew(string name)
+    {
+        lock (failures) return NameAllowed(name) && Load(name) is Auth auth ? Issue(name, auth) : null;
     }
 
     /// <summary>The account a credential stands for (in the account's own spelling), or null. While no login is required,

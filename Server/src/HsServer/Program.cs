@@ -357,6 +357,7 @@ internal static class Program
         return map;
     }
 
+    internal static string Version => typeof(Program).Assembly.GetName().Version!.ToString(3); // (Server\Version.props)
     internal static string ProjectRoot() => HsServer.Protocol.GameFolder.ProjectRoot();
 
     /// <summary>The game copy the server's client runs from (GameFolder: next to Server\, or the game folder the repo sits in).</summary>

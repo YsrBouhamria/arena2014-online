@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="Version.props" />
   <!-- Shared settings for the private server. The client's protocol assemblies are referenced at compile time
        and resolved from the local game install at runtime (never copied or redistributed). -->
   <PropertyGroup>

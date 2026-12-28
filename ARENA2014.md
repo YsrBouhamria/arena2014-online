@@ -19,6 +19,13 @@ What it adds:
   folder; the invite carries the SHA-256 of its public key, and a launcher sends nothing to a server with another key.
   The game client itself only speaks unencrypted, so it talks to 127.0.0.2 (the launcher's end), and the launcher must stay open while playing.
   Whoever copies `door.pfx` can pose as that server; delete it and restart for a new key (and send new invites).
+- **The game copy and the card data** (`Launcher/GameCopy.cs`): the launcher copies the installed game once (about 12 GB),
+  whole file by whole file, so a copy cut short goes on where it stopped; "Update the game copy" in the menu brings it up to
+  a game that Battle.net has patched. Nothing of the game is inside the launcher: at the first hosting the server's card
+  database is read from the host's own copy (`HsServer update --no-client-sync --no-cross-check`: the game opens once and
+  closes; the recorder plugin goes into the copy for that run only). `package.sh` stops if a package holds game files.
+- **Versions** (`Server/Version.props`): one number for the launcher and the server, in the window's title. At connect the
+  launcher asks `version` and says so for as long as the two launchers, or the two games (first two numbers), differ.
 - **Windows Firewall** (`Launcher/Firewall.cs`): its prompt dismissed once blocks the server for good, without a word. While
   hosting for others the launcher reads the rules (no administrator needed), warns, and "Let friends in" opens TCP 1125 for this
   program on this kind of network. Windows asks for an administrator first; on a public network the launcher asks too.
@@ -33,12 +40,15 @@ What it adds:
   `--login` on this PC) asks every player to sign in. A name is registered with a password (8+ characters, stored as a
   salted PBKDF2 hash in the account's `auth.json`), at most 5 new names an hour from one address; signing in gives a credential `Name.expiry.signature`, valid 30 days,
   that the lobby logon, the draft port, the web page and the shop all check. Five wrong passwords lock a name for a
-  minute, and 30 in ten minutes lock out the address. "Change password" in the launcher's menu changes it; for a forgotten
-  one, whoever runs the server types `account password <name>` in its window and passes on the new one. Either way the
-  old credentials stop working. A server for this PC only (`--host 127.0.0.1`) still takes bare names.
+  minute, and 30 in ten minutes lock out the address. "Change password" in the launcher's menu changes it. For a forgotten
+  one: the host presses "Forgot password" on the start page for their own, and makes a friend a new one with "New password
+  for a friend" in the menu (both use the admin port; by hand: `HsServer.exe admin account password NAME` next to the
+  running server). Either way the old credentials stop working. A credential lasts 30 days and the launcher gets a fresh
+  one at every connect (`renew`), so playing keeps a player signed in; a stolen one lasts as long, until the password changes.
+  A server for this PC only (`--host 127.0.0.1`) still takes bare names, unless `--login` or `--door` is given, as the launcher does.
   The launcher keeps the credential, not the password, encrypted for the Windows user (DPAPI), one per server.
 
-Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|FirewallTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
+Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|FirewallTests|GameCopyTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
 covers lobbies, the waiting queue, two bot clients playing a whole two-player game over the network (no game client
 needed), who the login lets in, the clocks, and a real server process stopped in the middle of a game. In the whole suite 72
 of the original project's tests fail: they need its author's private recordings, which are not in this repository.
@@ -76,11 +86,13 @@ Not in this repository, by design: Hearthstone itself, the card database exporte
 state, logs, and any built program. `setup.bat` builds those from your own installed game.
 
 Trying the launcher: `ARENA2014_HOME=<folder>` gives it its own settings and accounts (two of them on one PC can host and
-join each other), `ARENA2014_DEMO=pick|hero|ready|blocked` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling.
+join each other), `ARENA2014_DEMO=pick|hero|ready|blocked` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling,
+`ARENA2014_PACKED=1` uses the server packed inside the exe although a repository is around it (with `ARENA2014_HOME`: a first install).
 
 `ARENA2014_TEST_HOST=<this PC's network address>` makes `ServerProcessTests` run the launcher's copy of the server open to the
 network on port 1125 for about a minute, with one player coming in over that address.
 
-Known gaps: run rewards are empty. The Mac setup is tested only as far as Windows allows (the download, the key check and
-the tunnel, not the game), and hosting has not been tried
-from a second PC or over the internet yet.
+Known gaps: run rewards are empty. The rules engine still has a card definitions file from the upstream project built in
+(`Server/src/HsServer.Rules/resources/Data/CardDefs.xml`). The Mac setup is tested only as far as Windows allows (the
+download, the key check and the tunnel, not the game), and hosting has not been tried from a second PC or over the internet
+yet. AUDIT.md lists what is open.

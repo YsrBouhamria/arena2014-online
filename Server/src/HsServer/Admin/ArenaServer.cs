@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using HsServer.Lobby;
 using HsServer.Net;
 
@@ -24,10 +25,21 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
     internal string ChangePassword(string name, string old, string password, System.Net.IPAddress from) =>
         logins.Change(name, old, password, out string problem, from) is string credential ? "ok " + credential : "error: " + problem;
 
+    /// <summary>The Hearthstone version of a game folder ("37.2.0.231234"), from the file Battle.net keeps there; null if unknown.</summary>
+    internal static string GameVersion(string gameDir)
+    {
+        try
+        {
+            Match m = Regex.Match(Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(gameDir, ".product.db"))), @"\d+\.\d+\.\d+\.\d{5,7}");
+            return m.Success ? m.Value : null;
+        }
+        catch (IOException) { return null; }
+    }
+
     internal static System.Net.IPAddress AddressOf(TcpClient client) => (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address;
 
     public const int DefaultPort = 1123;
-    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder", "door" };
+    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder", "door", "renew" };
     /// <summary>The encrypted port, if this server has one.</summary>
     internal SecureDoor Door;
 
@@ -59,11 +71,14 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
     {
         string name = logins.Resolve(credential);
         string[] words = (command ?? "status").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // (before sign-in: a launcher of another version should be able to say so)
+        if (words.Length == 1 && words[0] == "version") return $"version {Program.Version} game {GameVersion(Program.GameDir()) ?? "unknown"}";
         if (name == null) return Logins.Required ? Logins.Refused : "error: that player name can't be used (letters, digits, - and _, up to 24)";
         if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
         if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
         if (words[0].Equals("rating", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Status(name);
         if (words[0].Equals("ladder", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Ladder();
+        if (words[0].Equals("renew", StringComparison.OrdinalIgnoreCase)) return logins.Renew(name) is string fresh ? "ok " + fresh : "error: this server has no sign-in";
         // what an invite needs: the encrypted port and its key's fingerprint ('-' and '_' for '+' and '/')
         if (words[0].Equals("door", StringComparison.OrdinalIgnoreCase))
             return Door is not { Listening: true } ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_')}";

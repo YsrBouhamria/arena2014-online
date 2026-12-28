@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace HsServer.Tools;
 
 /// <summary>
-/// `HsServer update [--yes] [--live &lt;folder&gt;] [--no-client-sync]` (= Server\update.bat): after a Hearthstone patch, bring the
+/// `HsServer update [--yes] [--live &lt;folder&gt;] [--no-client-sync] [--no-cross-check]` (= Server\update.bat): after a Hearthstone patch, bring the
 /// private client and the server's card database up to date. Launching the server never does this (user, 2026-10-03).
 /// 1. The private client (Hearthstone main game) gets the real install's new / changed game files; our own setup is never
 ///    touched (BepInEx with our plugins, the doorstop loader, Logs, Battle.net's .product.db) and nothing is deleted.
@@ -74,8 +74,20 @@ internal static class UpdateClient
         // 2. the recorder export
         string recorderDir = Path.Combine(game, "BepInEx", "HsRecorder");
         if (!UpdateRecorder(root, game)) return 1;
+        // local addition (Arena 2014): a game copy the launcher made has no recorder, and should not keep one: it also writes
+        // down every session played. In for this export only, from the server's own files.
+        string recorder = Path.Combine(game, "BepInEx", "plugins", "HsRecorder.dll"), ours = Path.Combine(root, "Server", "loader", "BepInEx", "plugins", "HsRecorder.dll");
+        bool borrowed = !File.Exists(recorder) && File.Exists(ours);
+        if (borrowed)
+        {
+            File.Copy(ours, recorder);
+            Directory.CreateDirectory(Path.Combine(game, "BepInEx", "config"));
+            File.WriteAllText(Path.Combine(game, "BepInEx", "config", "local.hs.recorder.cfg"), "[Export]\nDbf = true\n");
+        }
         string stamp = DataStamp(game);
-        string export = WaitForExport(game, recorderDir, stamp);
+        string export;
+        try { export = WaitForExport(game, recorderDir, stamp); }
+        finally { if (borrowed) File.Delete(recorder); }
         if (export == null) return 1;
 
         // 3. the server's snapshot
@@ -94,6 +106,7 @@ internal static class UpdateClient
         if (newest != null) ReportChanges(newest, target);
         // user policy (2026-11-01): every new snapshot is cross-checked against HearthSim's extraction of the same build
         // (`HsServer hsjson`; our export stays the card database — a difference is an export bug to fix or theirs to note)
+        if (args.Contains("--no-cross-check")) return 0; // local addition: the launcher's export (it would download their card file)
         int build = HsJsonCheck.ClientBuild(game, target); // (the private client keeps its own .product.db: the real install's then)
         if (build == 0) build = HsJsonCheck.ClientBuild(live, target);
         if (build == 0 || HsJsonCheck.Check(root, target, build) != 0)

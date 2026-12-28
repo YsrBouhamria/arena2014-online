@@ -42,6 +42,9 @@ public class ServerProcessTests(ITestOutputHelper output)
         Tunnel? tunnel = null;
         try
         {
+            Assert.Matches(@"^version \d+\.\d+\.\d+ game \S+$", await server.AskAsync("-", "version")); // before any sign-in
+            Assert.True(Invite.Private("192.168.1.20") && Invite.Private("100.101.1.2") && Invite.Private("172.20.0.1") && Invite.Private("10.0.0.5"));
+            Assert.False(Invite.Private("172.32.0.1") || Invite.Private("8.8.8.8") || Invite.Private("example.org") || Invite.Private("100.128.0.1"));
             string door = await server.AskAsync("Ann", "door");
             Assert.Equal("error: sign in first", door); // (an invite is for players to give)
             // accounts and decks, over the launcher's port
@@ -61,6 +64,11 @@ public class ServerProcessTests(ITestOutputHelper output)
                 foreach (var (port, _) in ports) // only the encrypted port is there for others
                     await Assert.ThrowsAnyAsync<SocketException>(async () => { using var tcp = new TcpClient(); await tcp.ConnectAsync(Host, port, ct); });
             // Bob changes the password in the launcher, then on the web page: only the newest credential works
+            // a signed-in player gets another 30 days without the password; a bare name gets nothing
+            string renewed = await server.AskAsync(bob, "renew");
+            Assert.StartsWith("ok Bob.", renewed);
+            Assert.StartsWith("rating ", await server.AskAsync(renewed[3..].Trim(), "rating"));
+            Assert.Equal("error: sign in first", await server.AskAsync("Bob", "renew"));
             string bob1 = bob, bob2 = await server.AskAsync("Bob", $"password {Server.Password}\ttest-password-2");
             Assert.StartsWith("ok ", bob2);
             using (var http = new HttpClient())
@@ -70,7 +78,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             }
             Assert.StartsWith("ok ", bob);
             bob = bob[3..].Trim();
-            foreach (string dead in new[] { "Bob", bob1, bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status", tunnel.Address));
+            foreach (string dead in new[] { "Bob", bob1, renewed[3..].Trim(), bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status", tunnel.Address));
             foreach (string who in new[] { ann, bob }) Assert.Contains("deck ready", await server.AskAsync(who, "auto"));
 
             // the lobby: a bare name is refused, a credential gets in

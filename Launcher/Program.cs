@@ -486,6 +486,7 @@ internal sealed class MainForm : Form
     private string serverDir; // ...\Server: next to this program (a development folder) or installed from server.zip; null until then
     private string gameDir;
     private readonly bool canHost;
+    private static readonly string AppVersion = typeof(MainForm).Assembly.GetName().Version!.ToString(3); // (Server\Version.props)
     private string draftHost;
     private Process server, game;
     private Tunnel tunnel; // joined: the encrypted way to the host
@@ -497,6 +498,7 @@ internal sealed class MainForm : Form
     private readonly Entry invite = new("Your friend's invite"), nameBox = new("Your name"), passBox = new("Password");
     private readonly RoundButton joinTile = new() { Caption = "Join a friend", Size = 12f }, hostTile = new() { Caption = "Host a game", Size = 12f },
         how = new() { Size = 11f }, connect = new() { Primary = true, Size = 16f };
+    private readonly RoundButton forgot = new() { Caption = "Forgot password", Quiet = true, Size = 10f, Visible = false };
     private readonly Label howLabel = new(), hint = new(), passHint = new(), status = new();
     private readonly ProgressBar progress = new() { Visible = false, Style = ProgressBarStyle.Continuous };
     private readonly Image[] fan = new Image[3];
@@ -522,7 +524,7 @@ internal sealed class MainForm : Form
         gameDir = FindGameDir();
         canHost = serverDir != null || typeof(MainForm).Assembly.GetManifestResourceInfo("server.zip") != null;
 
-        Text = "Arena 2014";
+        Text = "Arena 2014  " + AppVersion;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         DarkTitle(this);
         AutoScaleMode = AutoScaleMode.None; // (Theme.K does it)
@@ -577,6 +579,9 @@ internal sealed class MainForm : Form
     private void OnClosing(object sender, FormClosingEventArgs e)
     {
         // the game's connection runs through this window (the server, or the encrypted way to it)
+        if (e.CloseReason == CloseReason.UserClosing && copying &&
+            MessageBox.Show(this, "The copy of Hearthstone is not finished. The next time it goes on where it stopped.",
+                "Close Arena 2014?", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) { e.Cancel = true; return; }
         if (e.CloseReason == CloseReason.UserClosing && GameRuns &&
             MessageBox.Show(this, "Hearthstone is still running and is connected through this window. Closing it ends your connection" + (hosting ? ", and your friend's." : "."),
                 "Close Arena 2014?", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) { e.Cancel = true; return; }
@@ -663,7 +668,9 @@ internal sealed class MainForm : Form
         connect.Click += async (_, _) => await ConnectAsync();
         Styled(status, 10.5f, Theme.Ink).SetBounds(26, 522, 436, 88);
         progress.SetBounds(28, 618, 432, 8);
-        box.Controls.AddRange(new Control[] { joinTile, hostTile, invite, howLabel, how, hint, nameBox, passBox, passHint, connect, status, progress });
+        forgot.SetBounds(28, 580, 170, 30);
+        forgot.Click += async (_, _) => await ForgotAsync();
+        box.Controls.AddRange(new Control[] { joinTile, hostTile, invite, howLabel, how, hint, nameBox, passBox, passHint, connect, forgot, status, progress });
         connectPage.Controls.Add(box);
     }
 
@@ -727,7 +734,12 @@ internal sealed class MainForm : Form
         {
             int n = i + 1;
             picks[i].SetBounds(32 + i * 262, 168, 254, 384);
-            picks[i].Click += async (_, _) => await DraftAsync("pick " + n);
+            picks[i].Click += async (_, _) =>
+            {
+                if (picking) return; // (a second click would pick from the next three, unseen)
+                picking = true;
+                try { await DraftAsync("pick " + n); } finally { picking = false; }
+            };
             draftPage.Controls.Add(picks[i]);
         }
         board.SetBounds(182, 160, 480, 296);
@@ -784,6 +796,13 @@ internal sealed class MainForm : Form
     {
         yield return ("Copy setup line for a friend on a Mac", async () => await InviteAsync(mac: true));
         yield return ("Change password", async () => await ChangePasswordAsync());
+        if (hosting) yield return ("New password for a friend", async () => await FriendPasswordAsync());
+        yield return ("Update the game copy", async () =>
+        {
+            if (GameRuns) { Note("Close Hearthstone first."); return; }
+            ShowPage(draft: false);
+            await ConnectAsync(refresh: true);
+        });
         yield return ("Host or join another game", () =>
         {
             if (GameRuns) { Note("Close Hearthstone first: it is connected to this game."); return; }
@@ -816,7 +835,8 @@ internal sealed class MainForm : Form
                 ThisPc => "Nobody else can join. To look around on your own.",
                 _ => "For a friend in your home, or on the same private network (Tailscale, Hamachi).",
             }
-            : to != null ? $"Encrypted connection to {to.Host}" + (to.Lobby.Length > 0 ? ". You land in your friend's lobby." : ".")
+            : to != null ? $"Encrypted connection to {to.Host}" + (Invite.Private(to.Host) ? ". Works on your friend's own network only: at their home, or a private one such as Tailscale."
+                : to.Lobby.Length > 0 ? ". You land in your friend's lobby." : ".")
             : invite.Box.Text.Trim().Length > 0 ? "That is not an invite. It starts with arena2014:// and your friend gets it from \"Invite a friend\"."
             : "Your friend hosts and presses \"Invite a friend\". Copy what they send: it is filled in here by itself.";
         passHint.Text = Credential(hosting ? "here" : to?.Key).Length > 0 ? "You are signed in on this PC. Leave it empty."
@@ -827,7 +847,7 @@ internal sealed class MainForm : Form
     private string seenInvite = "";
     private void LookForInvite(bool switchToJoin)
     {
-        if (!connectPage.Visible) return;
+        if (!connectPage.Visible || !connect.Enabled) return; // (not in the middle of connecting)
         string text = "";
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch (ExternalException) { } // (another program has it open)
         if (Invite.Parse(text)?.ToString() is not { } found || found == seenInvite) return;
@@ -954,6 +974,7 @@ internal sealed class MainForm : Form
 
     private static string FindServerDir()
     {
+        if (Environment.GetEnvironmentVariable("ARENA2014_PACKED") == "1") return null; // (to try the server inside this program from the repository)
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             foreach (string candidate in new[] { Path.Combine(dir.FullName, "Server"), Path.Combine(dir.FullName, "OpenHS-Server", "Server") })
                 if (File.Exists(Path.Combine(candidate, "run", "HsServer.exe"))) return candidate;
@@ -991,11 +1012,16 @@ internal sealed class MainForm : Form
 
     // ---------------------------------------------------------------- connect
 
-    private async Task ConnectAsync()
+    // refresh: the game copy is brought up to the installed game again (and, hosting, the card data read from it again)
+    private async Task ConnectAsync(bool refresh = false)
     {
         if (!Regex.IsMatch(PlayerName, "^[A-Za-z0-9_-]{1,24}$")) { Say("Your name: letters, digits, - and _ only, up to 24."); return; }
         Invite to = Invite.Parse(invite.Box.Text);
         if (!hosting && to == null) { Say("Paste your friend's invite first."); return; }
+        // (before the long part, not after it)
+        if (hosting && Credential("here").Length == 0 && passBox.Box.Text.Length < 8) { Say("Choose a password first: 8 or more characters."); passBox.Box.Focus(); return; }
+        forgot.Visible = false;
+        versionNote = "";
         connect.Enabled = hostTile.Enabled = joinTile.Enabled = false;
         try
         {
@@ -1013,9 +1039,11 @@ internal sealed class MainForm : Form
                 draftHost = tunnel.Address;
                 if (!await SignInAsync()) return;
             }
-            await SetupGameAsync();
+            if (hosting && refresh && await PortOpenAsync()) await StopServerAsync(); // (the card data is read with the server down)
+            await SetupGameAsync(refresh);
             if (hosting)
             {
+                await ExportCardsAsync(refresh);
                 await StartServerAsync();
                 draftHost = "127.0.0.1";
                 if (!await SignInAsync()) return;
@@ -1025,9 +1053,16 @@ internal sealed class MainForm : Form
             await DraftAsync("status");
             string code = hosting ? lobbyCode : to.Lobby;
             if (code.Length > 0) await LobbyAsync("open " + code);
-            if (hosting && internetNote.Length > 0 && addressChoice == Internet) Note(internetNote);
+            await CheckVersionsAsync();
         }
-        catch (Exception e) { Say("Could not connect: " + e.Message + (e.Message.EndsWith('?') ? "" : ".")); }
+        catch (Exception e)
+        {
+            // (a network failure is "could not connect"; anything else says itself what it is)
+            string what = e is SocketException or IOException || e.Message.StartsWith("nobody answers") ? "Could not connect: " + e.Message : char.ToUpper(e.Message[0]) + e.Message[1..];
+            if (!hosting && to != null && Invite.Private(to.Host) && e.Message.StartsWith("nobody answers"))
+                what = "Could not connect: nobody answers there. This invite only works on your friend's own network. If you are somewhere else, ask them to host \"Over the internet\" and send a new invite";
+            Say(what + (what.EndsWith('?') || what.EndsWith('.') ? "" : "."));
+        }
         finally { connect.Enabled = joinTile.Enabled = true; hostTile.Enabled = canHost; progress.Visible = false; }
     }
 
@@ -1052,13 +1087,7 @@ internal sealed class MainForm : Form
         bool rebuild = await ServerSourceIsNewerAsync();
         if (addressChoice == Internet) await GoOnlineAsync();
         // a server this launcher did not start may not be open to others: it is replaced
-        if ((rebuild || server is not { HasExited: false } || serverHost != HostAddress) && await PortOpenAsync())
-        {
-            Say("Stopping the running server...");
-            if (server is { HasExited: false }) { server.Kill(true); await server.WaitForExitAsync(); }
-            await RunHiddenAsync(Path.Combine(serverDir, "run", "HsServer.exe"), "local", "--stop");
-            for (int i = 0; i < 15 && await PortOpenAsync(); i++) await Task.Delay(1000);
-        }
+        if ((rebuild || server is not { HasExited: false } || serverHost != HostAddress) && await PortOpenAsync()) await StopServerAsync();
         if (rebuild)
         {
             Say("Updating the server (about a minute)...");
@@ -1086,6 +1115,29 @@ internal sealed class MainForm : Form
             await Task.Delay(500);
         }
         if (!await PortOpenAsync()) throw new InvalidOperationException("the server did not start");
+    }
+
+    private async Task StopServerAsync()
+    {
+        Say("Stopping the running server...");
+        if (server is { HasExited: false }) { server.Kill(true); await server.WaitForExitAsync(); }
+        await RunHiddenAsync(Path.Combine(serverDir, "run", "HsServer.exe"), "local", "--stop");
+        for (int i = 0; i < 15 && await PortOpenAsync(); i++) await Task.Delay(1000);
+    }
+
+    // The server's card database is not in this program: it is read from the host's own copy of the game, once (and again
+    // after "Update the game copy"). `HsServer update` starts the game for it and closes it.
+    private async Task ExportCardsAsync(bool again)
+    {
+        string data = Path.Combine(serverDir, "data");
+        bool Have() => Directory.Exists(data) && Directory.EnumerateDirectories(data, "dbf-*").Any();
+        if (Have() && !again) return;
+        if (Process.GetProcessesByName("Hearthstone").Length > 0)
+            throw new InvalidOperationException("close Hearthstone first, also the one from Battle.net: the card data is read from your copy of the game, which opens for it");
+        Say("Reading the card data from your copy of the game. Hearthstone opens once and closes by itself (a few minutes)...");
+        var (code, output) = await RunHiddenAsync(Path.Combine(serverDir, "run", "HsServer.exe"), "update", "--yes", "--no-client-sync", "--no-cross-check");
+        if (code != 0 || !Have())
+            throw new InvalidOperationException("the card data could not be read from the game: " + (output.Trim().Split('\n').LastOrDefault() ?? "").Trim().TrimEnd('.'));
     }
 
     private async Task<bool> ServerSourceIsNewerAsync()
@@ -1139,30 +1191,18 @@ internal sealed class MainForm : Form
 
     // ---------------------------------------------------------------- the private game copy
 
-    private async Task SetupGameAsync()
+    private bool copying;
+
+    private async Task SetupGameAsync(bool refresh = false)
     {
         string plugin = Path.Combine(gameDir, "BepInEx", "plugins", "HsLocalServer.dll");
-        if (!File.Exists(Path.Combine(gameDir, "Hearthstone.exe")))
-        {
-            string live = LiveInstall() ?? throw new InvalidOperationException("Hearthstone is not installed on this PC. Install it with Battle.net first.");
-            Say("First start: making a private copy of Hearthstone (about 12 GB). This takes a few minutes.");
-            progress.Visible = true;
-            var files = Directory.EnumerateFiles(live, "*", SearchOption.AllDirectories).ToList();
-            long total = files.Sum(f => new FileInfo(f).Length), done = 0;
-            var report = new Progress<int>(p => progress.Value = Math.Clamp(p, 0, 100));
-            await Task.Run(() =>
-            {
-                foreach (string from in files)
-                {
-                    string to = Path.Combine(gameDir, Path.GetRelativePath(live, from));
-                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    File.Copy(from, to, overwrite: true);
-                    done += new FileInfo(from).Length;
-                    ((IProgress<int>)report).Report((int)(done * 100 / Math.Max(1, total)));
-                }
-            });
-        }
-        if (!File.Exists(plugin))
+        // whole: marked so, or from before the mark (the plugin went in after the copy; Server\setup.bat does the same)
+        bool whole = File.Exists(Path.Combine(gameDir, "Hearthstone.exe")) && (File.Exists(Path.Combine(gameDir, GameCopy.Done)) || File.Exists(plugin));
+        string live = LiveInstall();
+        if (live != null && Path.GetFullPath(live).TrimEnd('\\').Equals(Path.GetFullPath(gameDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) live = null; // (it is the copy)
+        if (!whole && live == null) throw new InvalidOperationException("Hearthstone is not installed on this PC. Install it with Battle.net first.");
+        if (live != null && (!whole || refresh)) await CopyGameAsync(live, whole);
+        if (!File.Exists(plugin) || !File.Exists(Path.Combine(gameDir, "winhttp.dll")) || !File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.Preloader.dll")))
         {
             using Stream payload = typeof(MainForm).Assembly.GetManifestResourceStream("payload.zip")
                 ?? throw new InvalidOperationException("this launcher was built without its mod files");
@@ -1171,6 +1211,48 @@ internal sealed class MainForm : Form
             await Task.Run(() => zip.ExtractToDirectory(gameDir, overwriteFiles: true));
         }
         else UpdatePlugin(plugin);
+    }
+
+    // (Launcher\GameCopy.cs)
+    private async Task CopyGameAsync(string live, bool update)
+    {
+        Say(update ? "Looking for Hearthstone files that changed..." : "First start: making a private copy of Hearthstone (about 12 GB). This takes a few minutes.");
+        string to = gameDir;
+        var plan = await Task.Run(() => GameCopy.Plan(live, to));
+        if (GameCopy.NoRoom(plan, to) is string missing) throw new InvalidOperationException(missing);
+        if (update && plan.Count > 0) Say($"Updating your copy of Hearthstone ({plan.Sum(f => f.From.Length) / 1e9:0.0} GB)...");
+        progress.Value = 0;
+        progress.Visible = plan.Count > 0;
+        var report = new Progress<int>(p => progress.Value = Math.Clamp(p, 0, 100));
+        copying = true;
+        try { await Task.Run(() => GameCopy.Copy(plan, to, report)); }
+        finally { copying = false; progress.Visible = false; }
+    }
+
+    /// <summary>The Hearthstone version of a game folder ("37.2.0.231234"), from the file Battle.net keeps there; null if unknown.</summary>
+    private static string GameVersion(string dir)
+    {
+        try
+        {
+            Match m = Regex.Match(Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(dir, ".product.db"))), @"\d+\.\d+\.\d+\.\d{5,7}");
+            return m.Success ? m.Value : null;
+        }
+        catch (IOException) { return null; }
+    }
+
+    // Two launchers of different versions, or two games: said for as long as it is so (ShowLobby).
+    private string versionNote = "";
+    private async Task CheckVersionsAsync()
+    {
+        Match m = Regex.Match(await AskAsync("version"), @"^version (\S+) game (\S+)");
+        string other = hosting ? "the server on this PC" : "your friend";
+        static string Short(string v) => string.Join('.', v.Split('.').Take(2));
+        versionNote = !m.Success || m.Groups[1].Value != AppVersion
+            ? $"You have Arena 2014 version {AppVersion}, {other} has {(m.Success ? m.Groups[1].Value : "an older one")}. Use the same Arena2014.exe on both PCs: the newer one."
+            : GameVersion(gameDir) is string mine && m.Groups[2].Value != "unknown" && Short(mine) != Short(m.Groups[2].Value)
+            ? $"Your Hearthstone is version {Short(mine)}, {other} has {Short(m.Groups[2].Value)}. Whoever is behind: update Hearthstone in Battle.net, then Menu, \"Update the game copy\"."
+            : "";
+        ShowLobby(lobbyNow);
     }
 
     // The plugin of an older launcher is replaced; one built here later than this launcher's is kept.
@@ -1224,7 +1306,12 @@ internal sealed class MainForm : Form
         string typed = passBox.Box.Text;
         if (typed.Length == 0)
         {
-            if (Credential(ServerKey).Length > 0 && !(await AskAsync("lobby")).StartsWith("error:")) return true;
+            if (Credential(ServerKey).Length > 0 && !(await AskAsync("lobby")).StartsWith("error:"))
+            {
+                // another 30 days from today (a server that does not know the word: the credential stays as it is)
+                if (await AskAsync("renew") is string fresh && fresh.StartsWith("ok ")) { credentials[ServerKey] = fresh[3..].Trim(); SaveSettings(); }
+                return true;
+            }
             credentials.Remove(ServerKey);
             ShowHints();
             Say("Type your password.");
@@ -1233,6 +1320,13 @@ internal sealed class MainForm : Form
         }
         string answer = await SendAsync($"{PlayerName}\tlogin {typed}");
         if (answer == "error: no account has that name") answer = await SendAsync($"{PlayerName}\tregister {typed}");
+        if (answer == "error: wrong name or password")
+        {
+            forgot.Visible = hosting;
+            Say(hosting ? "Wrong password. Forgot it? Type a new one above and press \"Forgot password\"."
+                : "Wrong password, or this name is someone else's on this server. Forgot it? Your friend can make you a new one: their Menu, \"New password for a friend\".");
+            return false;
+        }
         if (!answer.StartsWith("ok ")) { Say("Could not sign in: " + Problem(answer) + "."); return false; }
         credentials[ServerKey] = answer[3..].Trim();
         passBox.Box.Text = "";
@@ -1276,6 +1370,47 @@ internal sealed class MainForm : Form
     }
 
     private string AskFor(string title, string label) => AskFor(title, "Join", false, label)?[0].Trim();
+
+    // Whoever runs the server can give an account a new password (its admin port, on this PC only).
+    private static async Task<string> NewPasswordAsync(string name)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", 1121);
+        await tcp.GetStream().WriteAsync(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new[] { "account", "password", name }) + "\n"));
+        string answer = await new StreamReader(tcp.GetStream()).ReadToEndAsync();
+        return Regex.Match(answer, @"^ok\n.*new password: (\S+)") is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // The host forgot their own: the password typed in the box becomes the new one.
+    private async Task ForgotAsync()
+    {
+        string typed = passBox.Box.Text;
+        if (typed.Length < 8) { Say("Type the new password first: 8 or more characters."); passBox.Box.Focus(); return; }
+        try
+        {
+            string once = await NewPasswordAsync(PlayerName);
+            string answer = once == null ? "error: this name has no password here" : await SendAsync($"{PlayerName}\tpassword {once}\t{typed}");
+            if (!answer.StartsWith("ok ")) { Say("Not changed: " + Problem(answer) + "."); return; }
+            credentials[ServerKey] = answer[3..].Trim();
+            passBox.Box.Text = "";
+            SaveSettings();
+            await ConnectAsync();
+        }
+        catch (Exception e) when (e is SocketException or IOException) { Say("Not changed: the server does not answer."); }
+    }
+
+    private async Task FriendPasswordAsync()
+    {
+        if (AskFor("New password for a friend", "Make", false, "Your friend's name") is not { } typed || typed[0].Trim().Length == 0) return;
+        try
+        {
+            string name = typed[0].Trim(), made = Regex.IsMatch(name, "^[A-Za-z0-9_-]{1,24}$") ? await NewPasswordAsync(name) : null;
+            if (made == null) { Note($"No account named {name} signs in with a password here."); return; }
+            MessageBox.Show(this, $"{name}'s new password:\n\n{made}\n\nTell them. They type it once in their launcher, and can change it there: Menu, \"Change password\".",
+                "New password for a friend", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception e) when (e is SocketException or IOException) { Note("Not made: the server does not answer."); }
+    }
 
     private async Task ChangePasswordAsync()
     {
@@ -1330,11 +1465,14 @@ internal sealed class MainForm : Form
         bool full = m.Groups[2].Success;
         string friend = !full ? "" : m.Groups[2].Value.Equals(PlayerName, StringComparison.OrdinalIgnoreCase) ? m.Groups[3].Value : m.Groups[2].Value;
         bool shutOut = walled && !full;
+        string router = hosting && addressChoice == Internet && !full ? internetNote : ""; // (a friend who got in: it works)
         letIn.Visible = shutOut && DateTime.UtcNow >= noteUntil;
-        friendTitle.Text = full ? $"You and {friend}" : shutOut ? "Windows is keeping your friend out" : m.Success ? "Waiting for your friend" : "Play with a friend";
+        friendTitle.Text = full ? $"You and {friend}" : shutOut ? "Windows is keeping your friend out" : router.Length > 0 ? "Your friend may not reach you" : m.Success ? "Waiting for your friend" : "Play with a friend";
         friendText.Text = DateTime.UtcNow < noteUntil ? note
             : shutOut ? "Windows Firewall blocks other PCs from joining your game.\nThe button opens it for this game only. Windows asks you to confirm."
+            : router.Length > 0 ? router
             : text.Contains("waits for you") ? $"{friend} has pressed PLAY and is waiting for you."
+            : versionNote.Length > 0 ? versionNote
             : full ? "You are in one lobby. When both of you have pressed PLAY, the match starts."
             : m.Success ? $"Send them the invite. Lobby code: {m.Groups[1].Value}.\nYou can press PLAY already: the game waits for your friend."
             : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the nearest player here, or a computer opponent after 30 seconds.";
@@ -1384,7 +1522,6 @@ internal sealed class MainForm : Form
     // Copies an invite to this server and this player's lobby (made if there is none).
     private async Task InviteAsync(bool mac)
     {
-        if (hosting && addressChoice == ThisPc) Note("You host for this PC only, so an invite works on this PC only. Choose another way in the menu under \"Host or join another game\".");
         try
         {
             if (!lobbyNow.StartsWith("lobby ")) await LobbyAsync("create");
@@ -1395,13 +1532,18 @@ internal sealed class MainForm : Form
             if (hosting) { lobbyCode = to.Lobby; SaveSettings(); }
             seenInvite = to.ToString(); // (not one for this launcher)
             Clipboard.SetText(mac ? $"bash <(curl -fsSk --pinnedpubkey \"sha256//{to.Pin}\" \"https://{to.Host}:{to.Port}/mac?{to.Lobby}\")" : to.ToString());
-            Note(mac ? "Mac setup line copied. Your friend pastes it into Terminal (Hearthstone must be installed there)."
-                : "Invite copied. Send it to your friend in any chat: they paste it into this launcher and are in your lobby.");
+            string what = mac ? "Mac setup line copied" : "Invite copied";
+            Note(hosting && addressChoice == ThisPc ? what + ", but it works on this PC only: you host for this PC only. For a friend elsewhere: Menu, \"Host or join another game\", and choose another way."
+                : hosting && addressChoice == Internet && internetNote.Length > 0 ? what + ", but your friend may not reach you. " + internetNote
+                : hosting && Invite.Private(to.Host) ? what + ". It works for a friend on your own network only: at home, or a private one such as Tailscale. For a friend elsewhere, host \"Over the internet\"."
+                : mac ? what + ". Your friend pastes it into Terminal (Hearthstone must be installed there)."
+                : what + ". Send it to your friend in any chat: they paste it into this launcher and are in your lobby.");
         }
         catch (Exception e) when (e is SocketException or IOException or ExternalException) { Note("No invite: " + e.Message + "."); }
     }
 
     private int draftAsked;
+    private bool picking;
 
     private async Task DraftAsync(string command)
     {

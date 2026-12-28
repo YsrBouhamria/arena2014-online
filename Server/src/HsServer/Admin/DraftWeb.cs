@@ -345,10 +345,14 @@ async function rating() {
     $('rating').textContent = bad ? '' : mine; $('ladder').textContent = bad || /^(error|no rated)/.test(top) ? '' : top;
   } catch (e) { }
 }
+let busy = false; // (a second click on a card would pick from the next three, unseen)
 async function go(cmd) {
+  if (busy) return;
+  busy = true;
   rating();
   try { show(await ask(cmd), await ask('deck')); }
   catch (e) { $('head').textContent = 'The server did not answer'; $('sub').textContent = 'Is your friend still hosting?'; }
+  finally { busy = false; }
 }
 function show(text, list) {
   const choices = [...text.matchAll(/^\s*([123])\)\s*(.+?)\s*$/gm)].map(m => m[2]);

@@ -14,6 +14,10 @@ namespace Arena2014;
 /// that server is talked to. LOBBY (optional) puts the two in one lobby.</summary>
 internal sealed record Invite(string Host, int Port, string Key, string Lobby)
 {
+    /// <summary>An address that only answers on the host's own network: at home, or on a private one such as Tailscale.</summary>
+    public static bool Private(string host) => IPAddress.TryParse(host, out IPAddress a) && a.GetAddressBytes() is { Length: 4 } b &&
+        (b[0] == 10 || b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 192 && b[1] == 168 || b[0] == 169 && b[1] == 254 || b[0] == 100 && b[1] is >= 64 and <= 127);
+
     /// <summary>The invite in a pasted text (a whole chat message will do), or null.</summary>
     public static Invite Parse(string text)
     {

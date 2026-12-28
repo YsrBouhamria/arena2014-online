@@ -46,7 +46,9 @@ internal sealed class AdminServer(AdminCommands commands, int port)
                 string line = await reader.ReadLineAsync(ct);
                 string[] args = line == null ? Array.Empty<string>() : JsonSerializer.Deserialize<string[]>(line) ?? Array.Empty<string>();
                 AdminCommands.Result result = await commands.RunAsync(args);
-                Log.Info("admin", $"{string.Join(' ', args)} -> {(result.Ok ? "ok" : "error")}: {result.Text.Split('\n')[0]}");
+                // (local addition: a new password is for whoever asked, not for the log file)
+                bool secret = args.Length > 1 && args[0] == "account" && args[1] == "password";
+                Log.Info("admin", $"{string.Join(' ', args)} -> {(result.Ok ? "ok" : "error")}{(secret ? "" : ": " + result.Text.Split('\n')[0])}");
                 byte[] reply = new UTF8Encoding(false).GetBytes((result.Ok ? "ok" : "error") + "\n" + result.Text);
                 await stream.WriteAsync(reply, ct);
             }

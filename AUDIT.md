@@ -1,45 +1,43 @@
 # Audit, 2026-12-28 (commit 27eb34e)
 
 Three read-only reviews (security, launcher, dead code and docs) of this fork's additions, plus a package check.
-Marks: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
+Group 1 is done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
 **[needs test]** = cannot be settled without a second PC, a router or a Mac. Nothing here has been fixed yet.
 
 What is fine: no high-severity hole, no way past the sign-in, no command that acts on another player's account, the invite's
 key check holds on Windows and in the Mac script, passwords and credentials are never logged, the web page cannot be made to
 run a player's text as script, and no package has a known vulnerability (`dotnet list package --vulnerable`).
 
-## 1. Before the exe is sent to anyone again
+## 1. Before the exe is sent to anyone again: changed in version 2.0.0
 
-1. **[checked] The exe contains the card database exported from the game.** `Launcher/package.sh:27-28` packs all of
-   `Server/data`: `dbf-37.2.0.0-*` (70 MB) and `hsjson` (36 MB). `package.sh:4` and ARENA2014.md say nothing of the game goes in.
-   - `hsjson` is only read by the `HsServer hsjson` check tool: leaving it out costs nothing.
-   - `dbf-*` is needed to run. `setup.bat` step 4 makes it on the host's PC by opening the game once with a recorder
-     plugin that is not in the package. The launcher has to do the same on first hosting.
-   - Separate and older: `Server/src/HsServer.Rules/resources/Data/CardDefs.xml` (23 MB) is in the repository since the
-     upstream project's first commit and is built into `HsServer.Rules.dll`. Removing it means the rules engine reads the host's export instead.
-2. **[checked] An interrupted first-run copy is taken as complete for good.** `Launcher/Program.cs:1145-1163` only looks for
-   `Hearthstone.exe`, which is copied in the first seconds of 12 GB. No free-space check. Fix: copy to `<folder>.partial`
-   and rename at the end; compare `DriveInfo.AvailableFreeSpace` first; ask before closing during the copy.
-3. **[checked] A double click on a draft card also picks blindly from the next three.** No busy flag in `DraftAsync`
-   (`Program.cs:730,1406`); `ConsolePick` cannot tell a stale pick (`ArenaDrafts.cs:316-329`); same in the page's `go`
-   (`DraftWeb.cs:366`). Fix: ignore picks while one is on its way, or send the pick's number and refuse an old one.
-4. **[checked] No version anywhere.** Fixed window title, no `<Version>`, fixed hello `arena1` (`Tunnel.cs:81`,
-   `SecureDoor.cs:104`). An old launcher against a new server reads as "the host does not answer". Fix: version in the
-   csproj, the title and the `door` answer; a message that says whose launcher is older.
-5. **[checked] Sign-ins end after 30 days and a forgotten password has no way back.** `Logins.cs:23,156` never renews.
-   The documented reset ("type `account password <name>` in its window", ARENA2014.md) cannot be done: the launcher's
-   server has no window. What works today, while hosting:
-   `"%LOCALAPPDATA%\Arena2014\Server\run\HsServer.exe" admin account password NAME`.
-   Fix: a fresh credential whenever a saved one is accepted; a host menu item "New password for a friend".
-6. **[needs test] The friend's game version is never compared with the host's card data.** `Program.cs:1142-1164`;
-   the plugin gives up silently on another build (`Plugin.cs:41-55`). Fix: the server reports its data's build, the
-   launcher compares and says which side is older.
-7. **Invites that cannot work are handed out without a lasting warning.**
-   - **[checked]** "Only this PC": the warning is overwritten by "Invite copied" (`Program.cs:1387`, no `return`).
-   - **[review]** The default choice is the home-network address; the friend in another town gets "nobody answers there"
-     (`Program.cs:547,813-821`, `Tunnel.cs:113`). Fix: say so on both sides when the invite's address is a private one.
-   - **[review]** "Your router did not open the port" and "your provider shares your address" show for 12 seconds
-     (`Program.cs:951-952,1028,1298-1303`). Fix: keep them up, as the firewall warning is.
+How each was checked is in brackets. **Not seen yet: the launcher's own window doing any of this** (the buttons, the texts,
+the progress bar). The same code was run without the window.
+
+1. **The card database is out of the exe.** `package.sh` leaves out `data/dbf-*` and `data/hsjson` and stops if a package
+   holds game files. At the first hosting the launcher has the server read the card data from the host's own game copy
+   (`HsServer update --no-client-sync --no-cross-check`; the recorder plugin is in the copy for that run only).
+   [A clean folder: the packed server unpacked, a fresh 12 GB copy, the export took 38 s and gave the same card table as
+   the existing one; the server started on it and drafted a deck. The recorder was gone afterwards, nothing was downloaded.]
+   Still inside: `CardDefs.xml` (23 MB) from the upstream project, built into `HsServer.Rules.dll`. Open.
+2. **The game copy can be cut short.** `Launcher/GameCopy.cs`: whole files only, a mark when all is there, free space
+   checked first, a warning when closing during the copy; other mods and logs of the real install are not copied (item 3.8).
+   "Update the game copy" in the menu uses the same code. [`GameCopyTests`; the real copy killed at 75 % and started again:
+   it went on, and a third run found nothing to do.]
+3. **A second click on a draft card is ignored** while the first is on its way, in the launcher and on the web page.
+   [Read only: not clicked.]
+4. **A version number** (`Server/Version.props`): in the window's title, and the launcher asks the server's at connect and
+   says so while they differ. [`ServerProcessTests` for the answer; the title seen once.]
+5. **Sign-ins renew themselves** at every connect; a host resets their own password with "Forgot password", a friend's
+   with "New password for a friend". A reset password is no longer written to the server's log.
+   [`ServerProcessTests` for renewing and for old credentials dying; the reset and the log against a real server by hand.]
+6. **The two games' versions are compared** at connect (first two numbers) and the difference is said, with what to do.
+   [The server's answer seen (`game 37.2.2.260747`); two different versions never met: needs a second PC.]
+7. **Invites that cannot work say so.** "Only this PC" and home-network invites say where they work when copied; a friend
+   who cannot connect with a home-network invite is told why; the router warnings stay up until a friend is in.
+   [`Invite.Private` tested; the texts not seen.]
+
+Also done on the way: a host's password is asked for before the long part (3.6), an invite in the clipboard no longer
+switches the mode during a connect (3.5), a missing mod loader is put back (3.2).
 
 ## 2. Before TCP 1125 is forwarded to the internet
 
@@ -103,7 +101,6 @@ Docs and licence:
 
 Over-engineering (`ponytail-audit`), biggest cut first:
 
-- `delete:` `hsjson` from the package. Nothing at run time reads it. [Launcher/package.sh:27]
 - `delete:` `NameFromToken`, no caller but an upstream test. Point the test at `NameForLogon`. [Server/src/HsServer/Lobby/AccountStore.cs:80-88]
 - `delete:` `RoundButton.Detail`, never set. One `DrawString`. [Launcher/Program.cs:129,162-169]
 - `shrink:` run start and pick exist twice. `Run NewRun()` and `int Take(Run, int)`. [Server/src/HsServer/Lobby/ArenaDrafts.cs:188-193,214-216,306-310,324-326]
@@ -116,7 +113,7 @@ Over-engineering (`ponytail-audit`), biggest cut first:
 - `stdlib:` hand-rolled query parser. `HttpUtility.ParseQueryString` (not built). [Server/src/HsServer/Admin/DraftWeb.cs:85-87]
 - `shrink:` leftovers: empty block [Shop/CommerceServer.cs:43,59]; `OpenHS-Server\Server` probe [Launcher/Program.cs:958]; `/Arena2014/` ignore line; `local.hs.recorder.cfg` in the payload; a misplaced summary [AccountStore.cs:94-97].
 
-net: -175 lines and -36 MB in the exe possible. The Mac path and the ratings stay: both were asked for.
+net: -175 lines possible. The Mac path and the ratings stay: both were asked for.
 
 ## 5. Only a person can test
 

@@ -18,6 +18,7 @@
     <!-- the launcher's end of the encrypted port, tested as it ships -->
     <Compile Include="..\..\..\Launcher\Tunnel.cs" Link="Tunnel.cs" />
     <Compile Include="..\..\..\Launcher\Firewall.cs" Link="Firewall.cs" />
+    <Compile Include="..\..\..\Launcher\GameCopy.cs" Link="GameCopy.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

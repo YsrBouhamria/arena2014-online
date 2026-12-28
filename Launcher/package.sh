@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Arena2014.exe from this repository: the server, the client plugin, payload.zip (mod loader + plugin), server.zip
-# (built server with its own .NET, its data and its source), then the launcher around them. Run from Git Bash; needs Python, the .NET 9 and
+# (built server with its own .NET, its own data files and its source; never the card data exported from the game), then the launcher around them. Run from Git Bash; needs Python, the .NET 9 and
 # 10 SDKs and Server/data (setup.bat exports it from your own game). Nothing of the game itself goes in.
 # usage: Launcher/package.sh [output folder, default Arena2014-build]
 set -euo pipefail
@@ -12,9 +12,9 @@ dotnet publish Server/src/HsServer/HsServer.csproj -c Release -r win-x64 --self-
 dotnet build Server/client/HsLocalServer/HsLocalServer.csproj -c Release -nologo -v q
 python - <<'PY'
 import os, zipfile
-def tree(z, root, prefix, skip=()):
+def tree(z, root, prefix, skip=("\0",)):
     for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in ("bin", "obj") and x not in skip]
+        dirs[:] = [x for x in dirs if x not in ("bin", "obj") and not x.startswith(skip)]
         for f in files:
             if f == "local.json" or f.endswith(".pdb"): continue
             p = os.path.join(d, f)
@@ -23,15 +23,23 @@ with zipfile.ZipFile("Launcher/payload.zip", "w", zipfile.ZIP_DEFLATED) as z:
     tree(z, "Server/loader", "", skip=("plugins",))
     z.write("Server/client/HsLocalServer/bin/Release/net48/HsLocalServer.dll", "BepInEx/plugins/HsLocalServer.dll")
 with zipfile.ZipFile("Launcher/server.zip", "w", zipfile.ZIP_DEFLATED) as z:
-    # run/local.json is this PC's own setup (written at each start): left out
+    # run/local.json is this PC's own setup (written at each start): left out. So is everything exported from the game
+    # (data/dbf-*, and data/hsjson, a download to check it against): a host's launcher reads it from their own game.
     for d in ("src", "data", "client"):
-        tree(z, "Server/" + d, "Server/" + d + "/", skip=("logs", "state"))
+        tree(z, "Server/" + d, "Server/" + d + "/", skip=("logs", "state", "dbf-", "hsjson"))
+    # (the tool that reads it: put into the game copy for that one run only, `HsServer update`)
+    z.write("Server/loader/BepInEx/plugins/HsRecorder.dll", "Server/loader/BepInEx/plugins/HsRecorder.dll")
     tree(z, "Launcher/obj/run", "Server/run/")
-    for f in ("Directory.Build.props", "HsServer.sln", "ADMIN.md"):
+    for f in ("Directory.Build.props", "Version.props", "HsServer.sln", "ADMIN.md"):
         z.write("Server/" + f, "Server/" + f)
     z.write("LICENSE", "Server/LICENSE")
-    for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "Arena2014.csproj", "Arena2014.ico"):
+    for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "GameCopy.cs", "Arena2014.csproj", "Arena2014.ico"):
         z.write("Launcher/" + f, "Launcher/" + f)
+# nothing of the game may be in what gets sent around: its card data, its own program files
+for name in ("Launcher/server.zip", "Launcher/payload.zip"):
+    bad = [n for n in zipfile.ZipFile(name).namelist() if "/dbf-" in n or "/hsjson/" in n or os.path.basename(n).lower() in
+           ("assembly-csharp.dll", "hearthstone.exe", "dbf.unity3d", ".product.db") or "blizzard" in n.lower() and n.lower().endswith(".dll")]
+    if bad: raise SystemExit(f"{name} holds game files: {bad[:5]}")
 PY
 dotnet publish Launcher/Arena2014.csproj -c Release -o "$out" -nologo -v q
 ls -l "$out/Arena2014.exe"
