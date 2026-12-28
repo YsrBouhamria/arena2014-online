@@ -510,6 +510,7 @@ internal sealed class MainForm : Form
     private readonly RoundButton newRun = new() { Caption = "Start drafting", Primary = true, Size = 14f }, auto = new() { Caption = "Pick the rest for me", Quiet = true, Size = 10f },
         retire = new() { Caption = "Retire this run", Quiet = true, Size = 10f }, more = new() { Caption = "Menu  ▾", Size = 10f },
         play = new() { Caption = "PLAY", Primary = true, Size = 24f }, inviteFriend = new() { Caption = "Invite a friend", Size = 11f },
+        letIn = new() { Caption = "Let friends in", Primary = true, Size = 10.5f, Visible = false },
         haveCode = new() { Caption = "I have a code", Quiet = true, Size = 10f }, leave = new() { Caption = "Leave lobby", Quiet = true, Size = 10f };
     private readonly System.Windows.Forms.Timer lobbyTimer = new() { Interval = 4000 };
     private float draftProgress;
@@ -551,16 +552,18 @@ internal sealed class MainForm : Form
         if (File.Exists(PortsFile)) portCleanup = Task.Run(ClosePort); // the last time it ended without closing the router's port
         _ = LoadFanAsync();
 
-        // ARENA2014_DEMO=pick|hero|ready: the draft page with sample data and no server (to look at the layout)
+        // ARENA2014_DEMO=pick|hero|ready|blocked: the draft page with sample data and no server (to look at the layout)
         if (Environment.GetEnvironmentVariable("ARENA2014_DEMO") is { Length: > 0 } demo)
         {
             ShowPage(draft: true);
             who.Text = "TestAnn   ·   rating 1016";
             string list = "  2x [1] Mana Wyrm\n  1x [2] Frostbolt\n  2x [2] Sorcerer's Apprentice\n  1x [3] Arcane Intellect\n  2x [4] Chillwind Yeti\n  1x [4] Fireball\n  1x [6] Boulderfist Ogre\n  1x [7] Flamestrike";
-            ShowDraft(demo == "ready" ? "deck ready (MAGE, 30 cards), record 2-1. In the game press Play"
+            ShowDraft(demo is "ready" or "blocked" ? "deck ready (MAGE, 30 cards), record 2-1. In the game press Play"
                 : demo == "hero" ? "  1) MAGE @HERO_08\n  2) ROGUE @HERO_03\n  3) PRIEST @HERO_09"
                 : "pick 12 of 30 (MAGE): `arena pick 1`\n  1) [2] Frostbolt  (FREE, MAGE, SPELL) :: Deal 3 damage to a character and Freeze it. @VAN_CS2_024\n  2) [4] Piloted Shredder  (COMMON, NEUTRAL, MINION) {4/3} :: Deathrattle: Summon a random 2-Cost minion. @GVG_096\n  3) [5] Loatheb  (LEGENDARY, NEUTRAL, MINION) {5/5} :: Battlecry: Enemy spells cost (5) more next turn. @FP1_030", list);
-            ShowLobby(demo == "ready" ? "lobby ABCDE: TestAnn and TestBob. You are matched with each other when both have pressed PLAY." : "no lobby");
+            lobbyTimer.Stop();
+            walled = demo == "blocked";
+            ShowLobby(walled ? "lobby ABCDE: waiting for a friend to join with this code" : demo == "ready" ? "lobby ABCDE: TestAnn and TestBob. You are matched with each other when both have pressed PLAY." : "no lobby");
         }
     }
 
@@ -759,12 +762,15 @@ internal sealed class MainForm : Form
         inviteFriend.Click += async (_, _) => await InviteAsync(mac: false);
         haveCode.Click += async (_, _) => { if (AskFor("Join a lobby", "Your friend's lobby code (five letters)") is { Length: > 0 } code) await LobbyAsync("join " + code); };
         leave.Click += async (_, _) => { lobbyCode = ""; SaveSettings(); await LobbyAsync("leave"); };
-        friend.Controls.AddRange(new Control[] { friendTitle, friendText, inviteFriend, haveCode, leave });
+        letIn.SetBounds(20, 98, 180, 38);
+        letIn.Click += async (_, _) => await LetFriendsInAsync();
+        friend.Controls.AddRange(new Control[] { letIn, friendTitle, friendText, inviteFriend, haveCode, leave });
         lobbyTimer.Tick += async (_, _) =>
         {
             if (!draftPage.Visible) return;
             if (hosting && server is { HasExited: true }) await RestartServerAsync();
             else if (leave.Visible) await LobbyAsync(""); // see the friend arrive
+            await LookAtFirewallAsync();
         };
         lobbyTimer.Start();
         Activated += async (_, _) => { if (draftPage.Visible && play.Enabled) await DraftAsync("status"); }; // back from a game: its record and rating
@@ -1323,8 +1329,11 @@ internal sealed class MainForm : Form
         Match m = Regex.Match(text, @"^lobby (\w+): (?:(\S+) and (\S+)\.)?");
         bool full = m.Groups[2].Success;
         string friend = !full ? "" : m.Groups[2].Value.Equals(PlayerName, StringComparison.OrdinalIgnoreCase) ? m.Groups[3].Value : m.Groups[2].Value;
-        friendTitle.Text = full ? $"You and {friend}" : m.Success ? "Waiting for your friend" : "Play with a friend";
+        bool shutOut = walled && !full;
+        letIn.Visible = shutOut && DateTime.UtcNow >= noteUntil;
+        friendTitle.Text = full ? $"You and {friend}" : shutOut ? "Windows is keeping your friend out" : m.Success ? "Waiting for your friend" : "Play with a friend";
         friendText.Text = DateTime.UtcNow < noteUntil ? note
+            : shutOut ? "Windows Firewall blocks other PCs from joining your game.\nThe button opens it for this game only. Windows asks you to confirm."
             : text.Contains("waits for you") ? $"{friend} has pressed PLAY and is waiting for you."
             : full ? "You are in one lobby. When both of you have pressed PLAY, the match starts."
             : m.Success ? $"Send them the invite. Lobby code: {m.Groups[1].Value}.\nYou can press PLAY already: the game waits for your friend."
@@ -1333,6 +1342,43 @@ internal sealed class MainForm : Form
         inviteFriend.Visible = !full;
         haveCode.Visible = !m.Success;
         leave.Visible = m.Success;
+    }
+
+    // Hosting for others: is Windows Firewall in the way? (a prompt dismissed once blocks for good, without a word)
+    private bool walled;
+    private string ServerExe => Path.GetFullPath(Path.Combine(serverDir, "run", "HsServer.exe"));
+    private string NetworkAddress => addressChoice == Internet ? LanAddress() : addressChoice;
+
+    private async Task LookAtFirewallAsync()
+    {
+        bool now = false;
+        if (hosting && serverDir != null && addressChoice != ThisPc)
+        {
+            string exe = ServerExe, address = NetworkAddress;
+            now = await Task.Run(() => Firewall.Blocks(exe, DoorPort, address));
+        }
+        if (now == walled) return;
+        walled = now;
+        ShowLobby(lobbyNow);
+    }
+
+    private async Task LetFriendsInAsync()
+    {
+        string exe = ServerExe, address = NetworkAddress;
+        letIn.Enabled = false;
+        try
+        {
+            int network = await Task.Run(() => Firewall.NetworkOf(address));
+            if (network == Firewall.Public && MessageBox.Show(this, "Windows has this network marked as public, like the Wi-Fi of a hotel or a cafe. Everyone on it could then reach your game's sign-in.\n\n"
+                + "If this is your home network, choose No and set it to \"Private\" in Windows' network settings first.\n\nOpen it on public networks anyway?",
+                "Let friends in", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            await Firewall.LetInAsync(exe, DoorPort, network);
+            await LookAtFirewallAsync();
+            Note(walled ? "Windows Firewall still blocks other PCs. Look for \"Block all incoming connections\" or a rule for HsServer in Windows Security."
+                : "Done. Windows lets your friend in now.");
+        }
+        catch (System.ComponentModel.Win32Exception) { Note("Nothing was changed: Windows did not get your permission."); }
+        finally { letIn.Enabled = true; }
     }
 
     // Copies an invite to this server and this player's lobby (made if there is none).

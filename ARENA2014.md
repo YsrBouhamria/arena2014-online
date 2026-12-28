@@ -19,6 +19,9 @@ What it adds:
   folder; the invite carries the SHA-256 of its public key, and a launcher sends nothing to a server with another key.
   The game client itself only speaks unencrypted, so it talks to 127.0.0.2 (the launcher's end), and the launcher must stay open while playing.
   Whoever copies `door.pfx` can pose as that server; delete it and restart for a new key (and send new invites).
+- **Windows Firewall** (`Launcher/Firewall.cs`): its prompt dismissed once blocks the server for good, without a word. While
+  hosting for others the launcher reads the rules (no administrator needed), warns, and "Let friends in" opens TCP 1125 for this
+  program on this kind of network. Windows asks for an administrator first; on a public network the launcher asks too.
 - **Mac players** paste one Terminal line (launcher: Menu) that sets up the game copy and the same encrypted tunnel (a
   small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`).
 
@@ -35,7 +38,7 @@ What it adds:
   old credentials stop working. A server for this PC only (`--host 127.0.0.1`) still takes bare names.
   The launcher keeps the credential, not the password, encrypted for the Windows user (DPAPI), one per server.
 
-Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
+Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|FirewallTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
 covers lobbies, the waiting queue, two bot clients playing a whole two-player game over the network (no game client
 needed), who the login lets in, the clocks, and a real server process stopped in the middle of a game. In the whole suite 72
 of the original project's tests fail: they need its author's private recordings, which are not in this repository.
@@ -73,7 +76,7 @@ Not in this repository, by design: Hearthstone itself, the card database exporte
 state, logs, and any built program. `setup.bat` builds those from your own installed game.
 
 Trying the launcher: `ARENA2014_HOME=<folder>` gives it its own settings and accounts (two of them on one PC can host and
-join each other), `ARENA2014_DEMO=pick|hero|ready` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling.
+join each other), `ARENA2014_DEMO=pick|hero|ready|blocked` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling.
 
 `ARENA2014_TEST_HOST=<this PC's network address>` makes `ServerProcessTests` run the launcher's copy of the server open to the
 network on port 1125 for about a minute, with one player coming in over that address.

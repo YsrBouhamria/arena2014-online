@@ -30,7 +30,7 @@ with zipfile.ZipFile("Launcher/server.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for f in ("Directory.Build.props", "HsServer.sln", "ADMIN.md"):
         z.write("Server/" + f, "Server/" + f)
     z.write("LICENSE", "Server/LICENSE")
-    for f in ("Program.cs", "Tunnel.cs", "Arena2014.csproj", "Arena2014.ico"):
+    for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "Arena2014.csproj", "Arena2014.ico"):
         z.write("Launcher/" + f, "Launcher/" + f)
 PY
 dotnet publish Launcher/Arena2014.csproj -c Release -o "$out" -nologo -v q
