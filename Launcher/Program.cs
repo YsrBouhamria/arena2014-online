@@ -309,7 +309,6 @@ internal sealed class MainForm : Form
     private readonly Panel connectPage = new() { BackColor = Color.Transparent };
     private readonly TextBox nameBox = new(), joinBox = new(), passBox = new() { UseSystemPasswordChar = true, MaxLength = 100 };
     private string credential = ""; // what the server gave at sign-in (saved; the password is not)
-    private const string Refused = "error: sign in first";
     private readonly ComboBox hostAddress = new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
     private readonly RoundButton hostTile = new() { Caption = "HOST", Detail = "Run the game on this PC. Your friend joins you.", Size = 15f };
     private readonly RoundButton joinTile = new() { Caption = "JOIN", Detail = "Connect to a friend who is hosting.", Size = 15f };
@@ -423,7 +422,7 @@ internal sealed class MainForm : Form
         nameLabel.Location = new Point(40, 30);
         Field(nameBox);
         nameBox.SetBounds(40, 54, 250, 30);
-        var passLabel = Styled(new Label { Text = "Password (only when asked; new name = new account)", AutoSize = true }, 10f, Theme.Dim);
+        var passLabel = Styled(new Label { Text = "Password (new name = new account)", AutoSize = true }, 10f, Theme.Dim);
         passLabel.Location = new Point(310, 30);
         Field(passBox);
         passBox.SetBounds(310, 54, 250, 30);
@@ -807,8 +806,10 @@ internal sealed class MainForm : Form
         if (!credential.StartsWith(PlayerName + ".", StringComparison.OrdinalIgnoreCase)) credential = "";
         if (passBox.Text.Length == 0)
         {
-            if (await AskAsync("lobby") != Refused) return true;
-            credential = "";
+            string reply = await AskAsync("lobby");
+            // a server that does not know this credential (another host, or one for this PC only): try the bare name
+            if (reply.StartsWith("error:") && credential.Length > 0) { credential = ""; reply = await AskAsync("lobby"); }
+            if (!reply.StartsWith("error:")) return true;
             Say("Type your password. New here? Choose one (8 or more characters, used nowhere else) to create your account.");
             return false;
         }
