@@ -16,6 +16,8 @@
     <Reference Include="UnityEngine"><HintPath>$(GameDir)\Hearthstone_Data\Managed\UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\Hearthstone_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(GameDir)\Hearthstone_Data\Managed\UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\Hearthstone_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="blizzard.bgsclient"><HintPath>$(GameDir)\Hearthstone_Data\Managed\blizzard.bgsclient.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Blizzard.Commerce.Wrapper"><HintPath>$(GameDir)\Hearthstone_Data\Managed\Blizzard.Commerce.Wrapper.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Blizzard.Commerce.Model.CSharp"><HintPath>$(GameDir)\Hearthstone_Data\Managed\Blizzard.Commerce.Model.CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Blizzard.Commerce.Bindings"><HintPath>$(GameDir)\Hearthstone_Data\Managed\Blizzard.Commerce.Bindings.dll</HintPath><Private>false</Private></Reference>

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using HsServer.Net;
 using HsServer.Lobby;
 
 namespace HsServer.Shop;
@@ -17,7 +18,7 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(Program.BindAddress, port);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
         try { listener.Start(); }
         catch (SocketException e)
         {
@@ -30,30 +31,28 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => ServeAsync(client, ct), ct);
+                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), ct); }, ct);
             }
         }
         catch (OperationCanceledException) { }
         finally { listener.Stop(); }
     }
 
-    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    internal async Task ServeAsync(Stream stream, CancellationToken ct)
     {
-        using (client)
         {
             try
             {
-                var stream = client.GetStream();
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
                 await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
                 string line;
-                while ((line = await reader.ReadLineAsync(ct)) != null) // the plugin keeps one connection open
+                while ((line = await reader.ReadLineAsync(256 * 1024, ct)) != null) // the plugin keeps one connection open
                 {
                     string reply = Handle(line);
                     await writer.WriteLineAsync(reply.AsMemory(), ct);
                 }
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or JsonException)
+            catch (Exception e) when (e is IOException or OperationCanceledException or JsonException or InvalidDataException)
             {
                 Log.Debug("shop", "shop connection ended: " + e.Message);
             }

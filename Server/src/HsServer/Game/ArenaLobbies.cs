@@ -54,7 +54,7 @@ internal sealed class ArenaLobbies
         var members = Members(code);
         return members.Count < Size
             ? $"lobby {code}: waiting for a friend to join with this code"
-            : $"lobby {code}: {string.Join(" and ", members)}. Both press Play in the game: you are matched with each other.";
+            : $"lobby {code}: {string.Join(" and ", members)}. You are matched with each other when both have pressed PLAY.";
     }
 }
 
@@ -98,6 +98,8 @@ internal sealed class PairQueue<T> where T : class
     {
         lock (waiting) return waiting.RemoveAll(p => p.Item == item) > 0;
     }
+
+    public bool Has(T item) { lock (waiting) return waiting.Exists(p => p.Item == item); }
 
     public void RemoveWhere(Func<T, bool> match)
     {

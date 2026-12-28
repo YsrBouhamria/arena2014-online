@@ -51,9 +51,10 @@ internal static class LocalRun
         if (args.Contains("--no-recording")) serveArgs.Add("--no-recording");
         int rules = Array.IndexOf(args, "--rules");
         if (rules >= 0 && rules + 1 < args.Length) serveArgs.AddRange(new[] { "--rules", args[rules + 1] });
-        int host = Array.IndexOf(args, "--host"); // local addition (friend play): see Program.BindAddress
+        int host = Array.IndexOf(args, "--host"); // local addition (friend play): see Program.DoorAddress
         if (host >= 0 && host + 1 < args.Length) serveArgs.AddRange(new[] { "--host", args[host + 1] });
         if (args.Contains("--login")) serveArgs.Add("--login");
+        if (args.Contains("--door")) serveArgs.Add("--door");
         int autoplay = Array.IndexOf(args, "--autoplay");
         if (autoplay >= 0 && autoplay + 1 < args.Length) serveArgs.AddRange(new[] { "--autoplay", args[autoplay + 1] });
         return Program.Serve(serveArgs.ToArray());

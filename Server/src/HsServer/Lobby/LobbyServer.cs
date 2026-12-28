@@ -64,7 +64,7 @@ internal sealed class LobbyServer(LobbyContext context, int port)
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(Program.BindAddress, port);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
         listener.Start();
         Log.Info("lobby", $"listening on 127.0.0.1:{port} ({BgsFrame.SubProtocol})");
         try
@@ -72,46 +72,39 @@ internal sealed class LobbyServer(LobbyContext context, int port)
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => ServeAsync(client, ct), ct);
+                _ = Task.Run(async () =>
+                {
+                    using (client)
+                    {
+                        client.NoDelay = true;
+                        await ServeAsync(client.GetStream(), "127.0.0.1", ct);
+                    }
+                }, ct);
             }
         }
         catch (OperationCanceledException) { }
         finally { listener.Stop(); }
     }
 
-    // local addition (internet play): the game address for this client. A client that came in over the internet (through the
-    // router) gets the public address (--host); one on this PC, the LAN or a VPN gets the address it dialed, so the host's
-    // own game never has to loop back through the router.
-    internal static string GameHostFor(TcpClient client)
-    {
-        var remote = ((System.Net.IPEndPoint)client.Client.RemoteEndPoint).Address.MapToIPv4();
-        byte[] b = remote.GetAddressBytes();
-        bool local = System.Net.IPAddress.IsLoopback(remote) || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
-                     (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128) || (b[0] == 169 && b[1] == 254);
-        return local ? ((System.Net.IPEndPoint)client.Client.LocalEndPoint).Address.MapToIPv4().ToString() : Program.PublicHost;
-    }
-
-    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    /// <summary>One client, on this PC or through the encrypted port.</summary>
+    /// <param name="gameHost">the address its game connection goes to: always one on the player's own PC (Net/SecureDoor.cs)</param>
+    internal async Task ServeAsync(Stream stream, string gameHost, CancellationToken ct)
     {
         string id = "c" + Interlocked.Increment(ref connections);
-        using (client)
+        try
         {
-            client.NoDelay = true;
-            try
-            {
-                using var socket = await WebSocketAcceptor.AcceptAsync(client.GetStream(), BgsFrame.SubProtocol, ct);
-                Log.Info(id, "connected");
-                await new LobbySession(socket, context, id) { GameHost = GameHostFor(client) }.RunAsync(ct);
-                Log.Info(id, "disconnected");
-            }
-            catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException)
-            {
-                Log.Info(id, "connection ended: " + e.Message);
-            }
-            catch (Exception e)
-            {
-                Log.Error(id, e.ToString());
-            }
+            using var socket = await WebSocketAcceptor.AcceptAsync(stream, BgsFrame.SubProtocol, ct);
+            Log.Info(id, "connected");
+            await new LobbySession(socket, context, id) { GameHost = gameHost }.RunAsync(ct);
+            Log.Info(id, "disconnected");
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException)
+        {
+            Log.Info(id, "connection ended: " + e.Message);
+        }
+        catch (Exception e)
+        {
+            Log.Error(id, e.ToString());
         }
     }
 }

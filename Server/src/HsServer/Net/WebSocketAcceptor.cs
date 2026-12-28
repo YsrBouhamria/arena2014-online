@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,7 +12,7 @@ internal static class WebSocketAcceptor
 {
     private const string Magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-    public static async Task<WebSocket> AcceptAsync(NetworkStream stream, string requiredSubProtocol, CancellationToken ct)
+    public static async Task<WebSocket> AcceptAsync(Stream stream, string requiredSubProtocol, CancellationToken ct)
     {
         string request = await ReadHeadersAsync(stream, ct);
         var headers = request.Split("\r\n").Skip(1)
@@ -49,7 +48,7 @@ internal static class WebSocketAcceptor
     }
 
     // Byte-wise read up to the blank line so no WebSocket frame bytes are consumed.
-    private static async Task<string> ReadHeadersAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken ct)
     {
         var buffer = new List<byte>(1024);
         var one = new byte[1];
@@ -64,6 +63,6 @@ internal static class WebSocketAcceptor
         throw new InvalidDataException("handshake headers too large");
     }
 
-    private static Task WriteAsync(NetworkStream stream, string text, CancellationToken ct) =>
+    private static Task WriteAsync(Stream stream, string text, CancellationToken ct) =>
         stream.WriteAsync(Encoding.ASCII.GetBytes(text), ct).AsTask();
 }

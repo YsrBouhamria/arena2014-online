@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using HsServer.Net;
 
 namespace HsServer.Admin;
 
@@ -9,9 +10,10 @@ namespace HsServer.Admin;
 /// Local addition (not upstream OpenHS): the Arena draft as a web page, for players without the Windows launcher (Mac).
 ///   GET /                      the draft page (same commands and rules as the launcher's draft screen)
 ///   GET /draft?name=N&amp;cmd=C    one draft command, answered as text (ArenaServer.AnswerAsync)
-///   GET /mac                   the Mac setup script: bash &lt;(curl -fsS http://HOST:1124/mac)
+/// A Mac opens it through its end of the tunnel, as http://127.0.0.1:1124. On the encrypted port itself (ServeSetupAsync):
+///   GET /mac[?LOBBY]           the Mac setup script: bash &lt;(curl -fsSk --pinnedpubkey "sha256//KEY" https://HOST:1125/mac)
 ///   GET /files                 the client plugin and the Mono libraries the mod loader needs, as a zip (from this PC's game copy)
-/// Listens where the lobby does. ponytail: hand-rolled GET-only HTTP, no keep-alive; swap for Kestrel if this ever grows.
+/// ponytail: hand-rolled GET-only HTTP, no keep-alive; swap for Kestrel if this ever grows.
 /// </summary>
 internal sealed class DraftWeb(ArenaServer arena, int port)
 {
@@ -19,41 +21,64 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(Program.BindAddress, port);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
         try { listener.Start(); }
         catch (SocketException e)
         {
             Log.Warn("arena", $"web draft port {port} unavailable ({e.Message}): Mac players can't set up or draft");
             return;
         }
-        Log.Info("arena", $"web draft page on {Program.BindAddress}:{port} (Mac players)");
+        Log.Info("arena", $"web draft page on 127.0.0.1:{port} (Mac players)");
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => ServeAsync(client, ct), ct);
+                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), ArenaServer.AddressOf(client), ct); }, ct);
             }
         }
         catch (OperationCanceledException) { }
         finally { listener.Stop(); }
     }
 
-    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    /// <summary>"GET /mac" and "GET /files" on the encrypted port, for a Mac that is being set up.</summary>
+    internal async Task ServeSetupAsync(Stream stream, string request, SecureDoor door, CancellationToken outer)
     {
-        using (client)
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        patience.CancelAfter(TimeSpan.FromSeconds(60));
+        CancellationToken ct = patience.Token;
+        using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
+        string host = "";
+        for (int i = 0; i < 100 && await reader.ReadLineAsync(2000, ct) is { Length: > 0 } line; i++)
+            if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim().Split(':')[0];
+        string[] target = (request.Split(' ').ElementAtOrDefault(1) ?? "").Split('?', 2);
+        string lobby = target.Length > 1 ? target[1] : "";
+        if (target[0] == "/files") await SendAsync(stream, "200 OK", "application/zip", ClientFiles(), ct);
+        // the host name and the code go into a shell script: only an address or a plain host name, and a lobby code
+        else if (target[0] == "/mac" && Regex.IsMatch(host, @"\A[A-Za-z0-9.\-]{1,100}\z") && Regex.IsMatch(lobby, @"\A[A-Z0-9]{0,5}\z"))
         {
+            string script = MacScript.Replace("\r\n", "\n").Replace("__HOST__", host).Replace("__PORT__", door.Port.ToString()).Replace("__PIN__", door.Pin).Replace("__LOBBY__", lobby);
+            await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(script), ct);
+            Log.Info("arena", "Mac setup script sent");
+        }
+        else await SendAsync(stream, "404 Not Found", "text/plain", "not found"u8.ToArray(), ct);
+    }
+
+    internal async Task ServeAsync(Stream stream, System.Net.IPAddress from, CancellationToken outer)
+    {
+        using (var patience = CancellationTokenSource.CreateLinkedTokenSource(outer))
+        {
+            patience.CancelAfter(TimeSpan.FromSeconds(30));
+            CancellationToken ct = patience.Token;
             try
             {
-                client.ReceiveTimeout = client.SendTimeout = 15000;
-                var stream = client.GetStream();
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
-                string[] request = (await reader.ReadLineAsync(ct) ?? "").Split(' ');
-                string host = "", bearer = null;
-                int length = 0;
-                for (string line; !string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct));)
+                string[] request = (await reader.ReadLineAsync(4000, ct) ?? "").Split(' ');
+                string bearer = null;
+                int length = 0, headers = 0;
+                for (string line; !string.IsNullOrEmpty(line = await reader.ReadLineAsync(8000, ct));)
                 {
-                    if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim().Split(':')[0];
+                    if (++headers > 100) throw new InvalidDataException("too many headers");
                     if (line.StartsWith("Authorization: Bearer ", StringComparison.OrdinalIgnoreCase)) bearer = line[22..].Trim();
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out length);
                 }
@@ -69,8 +94,8 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                     int got = await reader.ReadBlockAsync(body, ct);
                     var form = Form(new string(body, 0, got));
                     string answer = form.TryGetValue("change", out string changed)
-                        ? arena.ChangePassword(form.GetValueOrDefault("name"), form.GetValueOrDefault("password"), changed, ArenaServer.AddressOf(client))
-                        : arena.SignIn(form.GetValueOrDefault("name"), form.ContainsKey("new"), form.GetValueOrDefault("password"), ArenaServer.AddressOf(client));
+                        ? arena.ChangePassword(form.GetValueOrDefault("name"), form.GetValueOrDefault("password"), changed, from)
+                        : arena.SignIn(form.GetValueOrDefault("name"), form.ContainsKey("new"), form.GetValueOrDefault("password"), from);
                     await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(answer), ct);
                     return;
                 }
@@ -87,30 +112,22 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                         string text = await arena.AnswerAsync(bearer ?? query.GetValueOrDefault("name"), query.GetValueOrDefault("cmd"));
                         await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text), ct);
                         break;
-                    case "/mac":
-                        // the host name goes into a shell script: only an address or a plain host name
-                        if (!Regex.IsMatch(host, @"^[A-Za-z0-9.\-]{1,100}$")) { await SendAsync(stream, "400 Bad Request", "text/plain", "bad host"u8.ToArray(), ct); break; }
-                        await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(MacScript.Replace("__HOST__", host).Replace("\r\n", "\n")), ct);
-                        Log.Info("arena", "Mac setup script sent");
-                        break;
-                    case "/files":
-                        await SendAsync(stream, "200 OK", "application/zip", ClientFiles(), ct);
-                        break;
                     default:
                         await SendAsync(stream, "404 Not Found", "text/plain", "not found"u8.ToArray(), ct);
                         break;
                 }
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or SocketException or FileNotFoundException or DirectoryNotFoundException or UriFormatException)
+            catch (Exception e) when (e is IOException or OperationCanceledException or SocketException or FileNotFoundException or DirectoryNotFoundException or UriFormatException or InvalidDataException)
             {
                 Log.Warn("arena", "web draft request failed: " + e.Message);
             }
         }
     }
 
-    private static async Task SendAsync(NetworkStream stream, string status, string type, byte[] body, CancellationToken ct)
+    private static async Task SendAsync(Stream stream, string status, string type, byte[] body, CancellationToken ct)
     {
-        string head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+        string head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\n" +
+                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct);
         await stream.WriteAsync(body, ct);
     }
@@ -135,43 +152,114 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 # Nothing is changed in /Applications. Everything goes to ~/Arena2014 and one launcher on the Desktop.
 set -e
 HOST="__HOST__"
+PORT="__PORT__"
+PIN="__PIN__"
+LOBBY="__LOBBY__"
 SRC="/Applications/Hearthstone"
 DIR="$HOME/Arena2014"
 if [ ! -d "$SRC/Hearthstone.app" ]; then
   echo "Hearthstone is not in $SRC. Install it with Battle.net first, then run this line again."
   exit 1
 fi
-NAME=""
+if ! perl -MIO::Socket::SSL -e1 2>/dev/null; then
+  echo "This Mac's Perl has no IO::Socket::SSL, which the encrypted connection needs."
+  exit 1
+fi
+NAME="$(cat "$DIR/name" 2>/dev/null || true)"
 while ! [[ "$NAME" =~ ^[A-Za-z0-9_-]{1,24}$ ]]; do
   read -r -p "Your player name (letters, digits, - and _): " NAME </dev/tty
 done
 mkdir -p "$DIR/game"
+chmod 700 "$DIR"
+echo "$NAME" > "$DIR/name"
 echo "Copying Hearthstone (about 12 GB the first time, be patient)..."
 rsync -a "$SRC/" "$DIR/game/"
 echo "Getting the mod loader (BepInEx 5.4.23.6, from its GitHub releases)..."
 curl -fsSL -o "$DIR/bepinex.zip" "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_macos_universal_5.4.23.6.zip"
 unzip -oq "$DIR/bepinex.zip" -d "$DIR/game"
 echo "Getting the plugin from your friend's PC..."
-curl -fsS -o "$DIR/plugin.zip" "http://$HOST:1124/files"
+curl -fsSk --pinnedpubkey "sha256//$PIN" -o "$DIR/plugin.zip" "https://$HOST:$PORT/files"
 unzip -oq "$DIR/plugin.zip" -d "$DIR/game"
 chmod +x "$DIR/game/run_bepinex.sh"
 xattr -cr "$DIR/game" 2>/dev/null || true
 # the copy is re-signed on this Mac, otherwise macOS refuses to load the mod loader into it
 codesign --force --deep --sign - "$DIR/game/Hearthstone.app" >/dev/null 2>&1 || echo "Note: re-signing the copy failed. If the game opens but does not connect, this is why."
+# this Mac's end of the encrypted connection: the game and the browser talk to 127.0.0.1, this passes it on to the host
+cat > "$DIR/tunnel.pl" <<'EOF'
+use strict; use warnings;
+use Digest::SHA 'sha256_base64'; use IO::Select; use IO::Socket::INET; use IO::Socket::SSL;
+my ($host, $port, $pin) = @ARGV;
+$SIG{CHLD} = 'IGNORE'; $SIG{PIPE} = 'IGNORE';
+my %service = (1119 => 'lobby', 3724 => 'game', 1122 => 'shop', 1124 => 'web');
+my (%name, @listen);
+for my $p (sort keys %service) {
+  my $l = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $p, Listen => 16, ReuseAddr => 1)
+    or die "port $p on this Mac is in use: is Arena 2014 already open?\n";
+  $name{$l} = $service{$p}; push @listen, $l;
+}
+my $any = IO::Select->new(@listen);
+while (1) {
+  for my $l ($any->can_read) {
+    my $c = $l->accept or next;
+    if (fork) { close $c; next }
+    close $_ for @listen;
+    my $s = IO::Socket::SSL->new(PeerAddr => $host, PeerPort => $port, Timeout => 15, SSL_verify_mode => SSL_VERIFY_NONE)
+      or do { warn "no connection to the host: $SSL_ERROR\n"; exit };
+    # nobody vouches for the host's certificate: only a server with the key from the invite gets anything
+    sha256_base64(Net::SSLeay::X509_get_X509_PUBKEY($s->peer_certificate)) . '=' eq $pin
+      or do { warn "the server at $host is not the one that made this invite\n"; exit };
+    print $s "arena1 $name{$l}\n";
+    $s->blocking(0); $c->blocking(0);
+    my %other = ($s => $c, $c => $s); my %out = ($s => '', $c => ''); my $end = 0;
+    until ($end) {
+      my $r = IO::Select->new(grep { length $out{$other{$_}} < 1 << 20 } $s, $c);
+      my $w = IO::Select->new(grep { length $out{$_} } $s, $c);
+      IO::Select->select($r, $w, undef, 30) unless $s->pending;
+      for my $from ($s, $c) {
+        next if length $out{$other{$from}} >= 1 << 20;
+        my $n = sysread($from, my $data, 16384);
+        if ($n) { $out{$other{$from}} .= $data }
+        elsif (defined $n) { $end = 1 }
+        elsif (!$!{EAGAIN} && !$!{EWOULDBLOCK} && !($from == $s && ($SSL_ERROR == SSL_WANT_READ || $SSL_ERROR == SSL_WANT_WRITE))) { $end = 1 }
+      }
+      for my $to ($s, $c) {
+        next unless length $out{$to};
+        my $n = syswrite($to, $out{$to}, 16384);
+        substr($out{$to}, 0, $n) = '' if $n;
+      }
+    }
+    # what was still on its way when one side closed
+    for my $to ($s, $c) { $to->blocking(1); while (length $out{$to}) { my $n = syswrite($to, $out{$to}) or last; substr($out{$to}, 0, $n) = '' } }
+    exit;
+  }
+}
+EOF
 cat > "$HOME/Desktop/Arena 2014.command" <<EOF
 #!/bin/bash
 cd "$DIR/game"
-open "http://$HOST:1124/?name=$NAME"
-# the game signs in with a credential from the server; the password is asked here and not stored
-CRED=""
-until [[ "\$CRED" == ok\ * ]]; do
-  [ -n "\$CRED" ] && echo "\$CRED"
+umask 077
+perl "$DIR/tunnel.pl" "$HOST" "$PORT" "$PIN" &
+TUNNEL=\$!
+trap 'kill \$TUNNEL 2>/dev/null' EXIT
+sleep 1
+kill -0 \$TUNNEL 2>/dev/null || exit 1
+WEB="http://127.0.0.1:1124"
+CRED="$DIR/credential"
+LOBBY="\${1-$LOBBY}"
+open "\$WEB/?name=$NAME&lobby=\$LOBBY"
+# the game signs in with a credential from the server, kept in a file only you can read; the password is not stored
+until [ -s "\$CRED" ] && [[ "\$(curl -sS -H @"\$CRED" "\$WEB/draft?cmd=rating")" == rating* ]]; do
   echo "No account yet? Create it on the page that just opened, then type its password here."
   read -r -s -p "Password for $NAME: " PASS </dev/tty; echo
-  CRED=\$(curl -sS --data-urlencode "name=$NAME" --data-urlencode "password=\$PASS" "http://$HOST:1124/login" || echo "error: the server did not answer")
+  REPLY=\$(printf %s "\$PASS" | curl -sS --data-urlencode "name=$NAME" --data-urlencode password@- "\$WEB/login" || echo "error: the server did not answer")
+  if [[ "\$REPLY" == ok\ * ]]; then echo "Authorization: Bearer \${REPLY#ok }" > "\$CRED"; else echo "\$REPLY"; fi
 done
-export HS_LOCAL_SERVER=1 HS_LOCAL_SERVER_HOST="$HOST" HS_LOCAL_SERVER_ACCOUNT="\${CRED#ok }"
-exec ./run_bepinex.sh Hearthstone.app --doorstop-mono-dll-search-path-override "$DIR/game/BepInEx/unstripped_corlib" -launch
+while true; do
+  read -r -p "Deck drafted on the page? Press Return to play (or close this window to stop). " _ </dev/tty
+  if [[ "\$(curl -sS -H @"\$CRED" "\$WEB/draft?cmd=status")" != *"deck ready"* ]]; then echo "Your deck is not finished yet."; continue; fi
+  HS_LOCAL_SERVER=1 HS_LOCAL_SERVER_HOST=127.0.0.1 HS_LOCAL_AUTOPLAY=1 HS_LOCAL_SERVER_ACCOUNT="\$(sed 's/^Authorization: Bearer //' "\$CRED")" \
+    ./run_bepinex.sh Hearthstone.app --doorstop-mono-dll-search-path-override "$DIR/game/BepInEx/unstripped_corlib" -launch
+done
 EOF
 chmod +x "$HOME/Desktop/Arena 2014.command"
 echo "Done. From now on, double-click \"Arena 2014\" on your Desktop."
@@ -234,7 +322,7 @@ async function sign(create) {
   if (!text.startsWith('ok ')) { $('sub').textContent = text.replace(/^error: /, ''); return; }
   cred = text.slice(3); name = cred.split('.')[0];
   localStorage.setItem('cred', cred); localStorage.setItem('name', name);
-  $('upass').value = ''; go('status'); lobby('');
+  $('upass').value = ''; go('status'); lobby(/^[A-Z0-9]{5}$/.test(invited) ? 'join ' + invited : '');
 }
 $('sign').onsubmit = e => { e.preventDefault(); sign(false); };
 $('signup').onclick = () => sign(true);
@@ -289,9 +377,9 @@ function show(text, list) {
   } else if (ready) {
     $('head').textContent = 'Your ' + title(ready[1]) + ' deck is ready';
     $('sub').textContent = 'Record ' + ready[2] + ' wins, ' + ready[3] + ' losses. Three losses end the run.';
-    msg = 'In the game:\n\n   1.  Open Hearthstone\n   2.  Click the badge at the top right and choose Casual\n   3.  Pick the deck "Arena 2014"\n   4.  Press Play\n\n' +
-          'You and your friend press Play within 30 seconds of each other.\nOn your own, you get a computer opponent.\n\n' +
-          'The game always uses your drafted deck, whatever the deck screen shows.\nIf the deck is not there yet, close the game and open "Arena 2014" on your Desktop again.';
+    msg = 'Go back to the Terminal window and press Return: the game opens and goes straight to your starting hand.\n\n' +
+          'In a lobby you wait for your friend. Without one, you get the nearest player, or the computer after 30 seconds.\n' +
+          'For the next match, press Play in the game.';
   } else if (picking && pick) {
     $('head').textContent = 'Pick ' + pick[1] + ' of 30'; $('sub').textContent = title(pick[2]) + '. Click the card you want.';
   } else if (picking) {
@@ -322,7 +410,9 @@ $('lcreate').onclick = () => lobby('create');
 $('ljoin').onclick = () => { if ($('lcode').value.trim()) lobby('join ' + $('lcode').value.trim()); };
 $('lleave').onclick = () => lobby('leave');
 setInterval(() => { if (!$('lleave').hidden) lobby(''); }, 4000); // see the friend arrive
-go('status'); lobby('');
+go('status');
+const invited = (query.get('lobby') || '').toUpperCase(); // an invite's lobby, once signed in
+lobby(cred && /^[A-Z0-9]{5}$/.test(invited) ? 'join ' + invited : '');
 </script></body></html>
 """;
 }

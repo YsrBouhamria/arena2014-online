@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Text;
 using HsServer.Lobby;
+using HsServer.Net;
 
 namespace HsServer.Admin;
 
@@ -8,7 +9,7 @@ namespace HsServer.Admin;
 /// Local addition (not upstream OpenHS): the Arena draft for players on other PCs (the launcher's draft screen). One request
 /// per connection, one line: "&lt;player name&gt; TAB &lt;status|start|pick N|auto|deck|retire&gt;"; the answer is the same text the
 /// `arena` console command prints. Only these Arena commands, only for a valid player name: unlike the admin port, this one
-/// listens where the lobby does (other PCs when the server is started with --host).
+/// also answers other PCs, through the encrypted port (Net/SecureDoor.cs).
 /// </summary>
 internal sealed class ArenaServer(AdminCommands commands, Logins logins, int port)
 {
@@ -26,24 +27,26 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
     internal static System.Net.IPAddress AddressOf(TcpClient client) => (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address;
 
     public const int DefaultPort = 1123;
-    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder" };
+    private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder", "door" };
+    /// <summary>The encrypted port, if this server has one.</summary>
+    internal SecureDoor Door;
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(Program.BindAddress, port);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
         try { listener.Start(); }
         catch (SocketException e)
         {
             Log.Warn("arena", $"draft port {port} unavailable ({e.Message}): the launcher's draft screen won't reach this server");
             return;
         }
-        Log.Info("arena", $"draft commands on {Program.BindAddress}:{port} (the launcher)");
+        Log.Info("arena", $"draft commands on 127.0.0.1:{port} (the launcher)");
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => ServeAsync(client, ct), ct);
+                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), AddressOf(client), ct); }, ct);
             }
         }
         catch (OperationCanceledException) { }
@@ -61,6 +64,9 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
         if (words[0].Equals("rating", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Status(name);
         if (words[0].Equals("ladder", StringComparison.OrdinalIgnoreCase)) return logins.Accounts.Ratings.Ladder();
+        // what an invite needs: the encrypted port and its key's fingerprint ('-' and '_' for '+' and '/')
+        if (words[0].Equals("door", StringComparison.OrdinalIgnoreCase))
+            return Door == null ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
         if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
         args.Add(name);
@@ -87,26 +93,27 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         return lobbies.Status(name);
     }
 
-    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    internal async Task ServeAsync(Stream stream, System.Net.IPAddress from, CancellationToken outer)
     {
-        using (client)
+        using (var patience = CancellationTokenSource.CreateLinkedTokenSource(outer))
         {
+            patience.CancelAfter(TimeSpan.FromSeconds(30));
+            CancellationToken ct = patience.Token;
             try
             {
-                var stream = client.GetStream();
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
-                string line = await reader.ReadLineAsync(ct) ?? "";
+                string line = await reader.ReadLineAsync(1000, ct) ?? "";
                 string[] parts = line.Split('\t', 2);
                 string command = parts.Length > 1 ? parts[1] : "status";
                 // "name TAB login PASSWORD" / "name TAB register PASSWORD": the password is the rest of the line
                 string[] passwords = command.StartsWith("password ") ? command[9..].Split('\t', 2) : Array.Empty<string>();
-                string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..], AddressOf(client))
-                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..], AddressOf(client))
-                    : passwords.Length == 2 ? ChangePassword(parts[0], passwords[0], passwords[1], AddressOf(client))
+                string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..], from)
+                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..], from)
+                    : passwords.Length == 2 ? ChangePassword(parts[0], passwords[0], passwords[1], from)
                     : await AnswerAsync(parts[0], command);
                 await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException)
+            catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException)
             {
                 Log.Warn("arena", "bad draft connection: " + e.Message);
             }

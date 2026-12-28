@@ -23,8 +23,8 @@ internal sealed class LobbySession
     private readonly WebSocket socket;
     private readonly LobbyContext context;
     private readonly string id;
-    /// <summary>The address this client is told to connect its game to (LobbyServer.GameHostFor).</summary>
-    public string GameHost = Program.PublicHost;
+    /// <summary>The address this client is told to connect its game to (LobbyServer.ServeAsync).</summary>
+    public string GameHost = "127.0.0.1";
     /// <summary>The client is still connected.</summary>
     public bool Open => socket.State == WebSocketState.Open;
     private PegasusShared.GameConnectionInfo Unfinished()

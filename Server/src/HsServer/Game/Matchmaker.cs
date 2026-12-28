@@ -57,26 +57,26 @@ internal sealed class Matchmaker(
         // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
         // queue for the Arena are matched against each other, the nearest rating first (the allowed distance grows while they
         // wait: RatingReach); a player nobody joins within FriendWaitSeconds plays the AI.
-        // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit.
-        string lobby = ArenaLobbies.Shared.CodeOf(queued.Player?.Name);
-        if (lobby != null && ArenaLobbies.Shared.Members(lobby).Count < ArenaLobbies.Size) lobby = null; // alone in it: the open queue
+        // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit, also
+        // when the friend has yet to join it (the launcher's PLAY searches as soon as the game is open).
         if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
-            (lobby != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
+            (ArenaLobbies.Shared.CodeOf(queued.Player?.Name) != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
         {
-            var me = new Waiting(session, requestId, queued, engine, ratings?.Of(queued.Player?.Name ?? "").Rating ?? 0, DateTime.UtcNow);
             waiting.RemoveWhere(w => !w.Session.Open || w.Session == session);
-            Waiting other = waiting.Enqueue(lobby ?? "", me, w => Distance(me, w, lobby != null));
-            if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
-            if (lobby != null)
-            {
-                Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits for the other player of lobby {lobby}");
-                return;
-            }
-            Log.Info("matchmaking", $"{queued.Player?.Name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
-            _ = Task.Run(() => WaitAsync(me));
+            await QueueAsync(new Waiting(session, requestId, queued, engine, ratings?.Of(queued.Player?.Name ?? "").Rating ?? 0, DateTime.UtcNow));
             return;
         }
         await StartAsync(session, requestId, queued, engine, match);
+    }
+
+    private async Task QueueAsync(Waiting me)
+    {
+        string name = me.Queued.Player?.Name, lobby = ArenaLobbies.Shared.CodeOf(name);
+        Waiting other = waiting.Enqueue(lobby ?? "", me, w => Distance(me, w, lobby != null));
+        if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
+        Log.Info("matchmaking", lobby != null ? $"{name ?? "?"} waits for the other player of lobby {lobby}"
+            : $"{name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
+        _ = Task.Run(() => WaitAsync(me, lobby));
     }
 
     private const int FriendWaitSeconds = 30;
@@ -97,14 +97,26 @@ internal sealed class Matchmaker(
         return apart <= RatingReach(waited) ? apart : null;
     }
 
-    // The open queue: look again each second, as the allowed distance grows; nobody came: the AI.
-    private async Task WaitAsync(Waiting me)
+    // Each second: a player who went into or out of a lobby meanwhile waits there instead. In the open queue: look again, as the
+    // allowed distance grows; nobody came: the AI.
+    private async Task WaitAsync(Waiting me, string lobby)
     {
         try
         {
             while (true)
             {
                 await Task.Delay(1000);
+                if (ArenaLobbies.Shared.CodeOf(me.Queued.Player?.Name) != lobby)
+                {
+                    if (waiting.Remove(me) && me.Session.Open) await QueueAsync(me with { Since = DateTime.UtcNow });
+                    return;
+                }
+                if (lobby != null)
+                {
+                    if (me.Session.Open && waiting.Has(me)) continue;
+                    waiting.Remove(me);
+                    return;
+                }
                 bool last = (DateTime.UtcNow - me.Since).TotalSeconds >= FriendWaitSeconds;
                 if (me.Session.Open && waiting.Retry(me, w => Distance(me, w, false)) is { } other) { await StartTwoPlayersAsync(other, me, rated: true); return; }
                 if (!last && me.Session.Open) continue; // (paired by the other one meanwhile: the last look finds that out)
@@ -235,7 +247,7 @@ internal sealed class Matchmaker(
         if (game == null) return null;
         return new PegasusShared.GameConnectionInfo
         {
-            Address = Program.PublicHost, Port = gamePort, GameHandle = game.GameHandle, ClientHandle = game.ClientHandle,
+            Address = "127.0.0.1", /* (LobbySession fills in this client's) */ Port = gamePort, GameHandle = game.GameHandle, ClientHandle = game.ClientHandle,
             AuroraPassword = game.Password, Scenario = (int)game.Scenario, GameType = (PegasusShared.GameType)ClientGameType(game.GameType),
             FormatType = PegasusShared.FormatType.FT_WILD, Version = "hsserver",
         };

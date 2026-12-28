@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
+using Arena2014;
 using Blizzard.GameService.Protocol;
 using Blizzard.GameService.Protocol.Authentication.V2.Client;
 using Blizzard.GameService.Protocol.Connection.V1;
@@ -23,7 +24,7 @@ namespace HsServer.Tests;
 
 /// <summary>Local addition: the real server program, started as the launcher starts it (own state folder and ports), used by
 /// two players the way their clients do: register, draft, log on, queue, play. The server is killed in the middle of the
-/// game and started again.</summary>
+/// game and started again. Bob is on another PC: everything of his goes through the encrypted port, by the launcher's Tunnel.</summary>
 public class ServerProcessTests(ITestOutputHelper output)
 {
     [Fact]
@@ -33,34 +34,49 @@ public class ServerProcessTests(ITestOutputHelper output)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(80));
         CancellationToken ct = cts.Token;
         var server = await Server.StartAsync(state, ct);
+        Tunnel? tunnel = null;
         try
         {
+            string door = await server.AskAsync("Ann", "door");
+            Assert.Equal("error: sign in first", door); // (an invite is for players to give)
             // accounts and decks, over the launcher's port
             Assert.Equal("error: sign in first", await server.AskAsync("Ann", "status"));
-            string ann = await server.SignUpAsync("Ann"), bob = await server.SignUpAsync("Bob");
+            string ann = await server.SignUpAsync("Ann");
+            string[] key = (await server.AskAsync(ann, "door")).Trim().Split(' ');
+            Invite invite = Invite.Parse($"come and play! arena2014://127.0.0.1:{key[1]}/{key[2]}/ABCDE see you")!;
+            Assert.Equal((server.DoorPort, "ABCDE"), (invite.Port, invite.Lobby));
+            var ports = new[] { (server.LobbyPort, "lobby"), (server.GamePort, "game"), (server.DraftPort, "draft"), (server.WebPort, "web") };
+            tunnel = await Tunnel.OpenAsync(invite, ports);
+            string bob = await server.SignUpAsync("Bob", tunnel.Address);
+            // another server's key: refused before anything is sent
+            var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(invite with { Key = new string('A', 43) }, ports));
+            Assert.Contains("not the one that made this invite", wrong.Message);
+            await RefusalsAsync(invite, ct);
             // Bob changes the password in the launcher, then on the web page: only the newest credential works
             string bob1 = bob, bob2 = await server.AskAsync("Bob", $"password {Server.Password}\ttest-password-2");
             Assert.StartsWith("ok ", bob2);
             using (var http = new HttpClient())
             {
                 var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["name"] = "Bob", ["password"] = "test-password-2", ["change"] = "test-password-3" });
-                bob = await (await http.PostAsync($"http://127.0.0.1:{server.WebPort}/login", form, ct)).Content.ReadAsStringAsync(ct);
+                bob = await (await http.PostAsync($"http://{tunnel.Address}:{server.WebPort}/login", form, ct)).Content.ReadAsStringAsync(ct);
             }
             Assert.StartsWith("ok ", bob);
             bob = bob[3..].Trim();
-            foreach (string dead in new[] { "Bob", bob1, bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status"));
+            foreach (string dead in new[] { "Bob", bob1, bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status", tunnel.Address));
             foreach (string who in new[] { ann, bob }) Assert.Contains("deck ready", await server.AskAsync(who, "auto"));
 
             // the lobby: a bare name is refused, a credential gets in
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => LobbyClient.LogOnAsync(server.LobbyPort, "Ann", ct));
-            using LobbyClient annLobby = await LobbyClient.LogOnAsync(server.LobbyPort, ann, ct), bobLobby = await LobbyClient.LogOnAsync(server.LobbyPort, bob, ct);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => LobbyClient.LogOnAsync(server.LobbyPort, "Ann", ct, tunnel.Address));
+            using LobbyClient annLobby = await LobbyClient.LogOnAsync(server.LobbyPort, ann, ct), bobLobby = await LobbyClient.LogOnAsync(server.LobbyPort, bob, ct, tunnel.Address);
             Assert.Null(await annLobby.UnfinishedAsync(ct));
 
             await annLobby.QueueAsync(ct);
             await bobLobby.QueueAsync(ct);
             Ticket a = await annLobby.MatchedAsync(ct), b = await bobLobby.MatchedAsync(ct);
             Assert.Contains(" (rated)", server.Log);
-            Assert.Equal(server.GamePort, a.Port);
+            Assert.Equal(("127.0.0.1", server.GamePort), (a.Host, a.Port));
+            Assert.Equal((tunnel.Address, server.GamePort), (b.Host, b.Port)); // his own end of the tunnel
             int seatA = a.Handle < b.Handle ? 1 : 2; // (seat 1 gets the first handle)
 
             // both leave the first turn alone until its rope is there, then play some turns, then the server dies
@@ -82,11 +98,14 @@ public class ServerProcessTests(ITestOutputHelper output)
             using LobbyClient again = await LobbyClient.LogOnAsync(server.LobbyPort, ann, ct);
             var offered = await again.UnfinishedAsync(ct);
             Assert.NotNull(offered);
+            using (LobbyClient bobAgain = await LobbyClient.LogOnAsync(server.LobbyPort, bob, ct, tunnel.Address))
+                Assert.Equal(tunnel.Address, (await bobAgain.UnfinishedAsync(ct))!.Address);
             Assert.Equal((a.Handle, a.Password, server.GamePort), (offered.GameHandle, offered.AuroraPassword, offered.Port));
             Assert.Equal(PegasusShared.GameType.GT_RANKED, offered.GameType); // the queue's 30, in the client's own numbering
 
             bool[] won = await Task.WhenAll(PlayAsync(a, seatA, ct), PlayAsync(b, 3 - seatA, ct));
             Assert.NotEqual(won[0], won[1]);
+            using (LobbyClient bobAgain = await LobbyClient.LogOnAsync(server.LobbyPort, bob, ct, tunnel.Address)) Assert.Null(await bobAgain.UnfinishedAsync(ct));
             (string winner, string loser) = won[0] ? (ann, bob) : (bob, ann);
             await server.WaitForLogAsync("two-player game over", ct);
             foreach (var (who, record) in new[] { (loser, "record 0-1"), (winner, "record 1-0") }) // (written one after the other)
@@ -100,9 +119,46 @@ public class ServerProcessTests(ITestOutputHelper output)
         catch (Exception) { output.WriteLine(server.Log); throw; }
         finally
         {
+            tunnel?.Dispose();
             server.Kill();
             Directory.Delete(state, recursive: true);
         }
+    }
+
+    // What a stranger can try on the encrypted port. Each ends quickly, and the server goes on.
+    private static async Task RefusalsAsync(Invite to, CancellationToken ct)
+    {
+        async Task<string> Say(string text, bool tls = true)
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, to.Port, ct);
+            Stream s = tcp.GetStream();
+            if (tls)
+            {
+                var secure = new System.Net.Security.SslStream(s, false, (_, _, _, _) => true);
+                await secure.AuthenticateAsClientAsync("x");
+                s = secure;
+            }
+            try
+            {
+                await s.WriteAsync(Encoding.ASCII.GetBytes(text), ct);
+                return await new StreamReader(s).ReadToEndAsync(ct);
+            }
+            catch (IOException) { return ""; }
+        }
+        Assert.Equal("", await Say("GET / HTTP/1.1\r\n\r\n", tls: false)); // not encrypted
+        Assert.Equal("", await Say("arena1 admin\nhelp\n"));               // the admin console is not one of the services
+        Assert.Equal("", await Say(new string('x', 5000)));
+        Assert.Equal("", await Say("arena1 draft\n" + new string('x', 5000)));
+        Assert.Equal("error: sign in first", await Say("arena1 draft\nAnn\tstatus\n"));
+        Assert.Contains("404", await Say("GET /mac?$(id) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"));
+        Assert.Contains("404", await Say("GET /mac HTTP/1.1\r\nHost: \"$(id)\"\r\n\r\n"));
+        Assert.Contains("404", await Say("GET /draft?cmd=status HTTP/1.1\r\nHost: x\r\n\r\n"));
+        string script = await Say("GET /mac?ABCDE HTTP/1.1\r\nHost: 192.168.1.20:1125\r\n\r\n");
+        Assert.Contains("HOST=\"192.168.1.20\"", script);
+        Assert.Contains($"PIN=\"{to.Pin}\"", script);
+        Assert.Contains("LOBBY=\"ABCDE\"", script);
+        Assert.DoesNotContain("\"__", script);
     }
 
     /// <summary>What the matchmaker tells a client about its game.</summary>
@@ -161,7 +217,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     private sealed class Server
     {
         public const string Password = "test-password-1";
-        public int LobbyPort, GamePort, DraftPort, WebPort;
+        public int LobbyPort, GamePort, DraftPort, WebPort, DoorPort;
         private Process process = null!;
         private readonly StringBuilder log = new();
         private string before = "";
@@ -170,18 +226,19 @@ public class ServerProcessTests(ITestOutputHelper output)
 
         public static async Task<Server> StartAsync(string state, CancellationToken ct, Server? after = null)
         {
-            var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), WebPort = after?.WebPort ?? FreePort(), before = after?.AllLogs ?? "" };
+            var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), WebPort = after?.WebPort ?? FreePort(), DoorPort = after?.DoorPort ?? FreePort(), before = after?.AllLogs ?? "" };
             var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
             foreach (string a in new[]
             {
                 Path.Combine(AppContext.BaseDirectory, "HsServer.dll"), "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
-                "--host", "127.0.0.1", "--login", "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
+                "--host", "127.0.0.1", "--login", "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
                 "--draft-port", s.DraftPort.ToString(), "--web-port", s.WebPort.ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
             }) info.ArgumentList.Add(a);
             s.process = Process.Start(info)!;
             s.process.OutputDataReceived += (_, e) => { lock (s.log) s.log.Append(e.Data).Append('\n'); };
             s.process.BeginOutputReadLine();
             await s.WaitForLogAsync("draft commands on", ct);
+            await s.WaitForLogAsync("encrypted port", ct);
             await s.WaitForLogAsync("[game] listening", ct);
             return s;
         }
@@ -195,17 +252,17 @@ public class ServerProcessTests(ITestOutputHelper output)
             }
         }
 
-        public async Task<string> AskAsync(string who, string command)
+        public async Task<string> AskAsync(string who, string command, string host = "127.0.0.1")
         {
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, DraftPort);
+            await tcp.ConnectAsync(host, DraftPort);
             await tcp.GetStream().WriteAsync(Encoding.UTF8.GetBytes($"{who}\t{command}\n"));
             return await new StreamReader(tcp.GetStream()).ReadToEndAsync();
         }
 
-        public async Task<string> SignUpAsync(string name)
+        public async Task<string> SignUpAsync(string name, string host = "127.0.0.1")
         {
-            string answer = await AskAsync(name, "register " + Password);
+            string answer = await AskAsync(name, "register " + Password, host);
             Assert.StartsWith("ok ", answer);
             return answer[3..];
         }
@@ -221,11 +278,11 @@ public class ServerProcessTests(ITestOutputHelper output)
         private readonly List<BgsFrame> pushed = new();
         public void Dispose() => ws.Dispose();
 
-        public static async Task<LobbyClient> LogOnAsync(int port, string credential, CancellationToken ct)
+        public static async Task<LobbyClient> LogOnAsync(int port, string credential, CancellationToken ct, string host = "127.0.0.1")
         {
             var c = new LobbyClient();
             c.ws.Options.AddSubProtocol(BgsFrame.SubProtocol);
-            await c.ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), ct);
+            await c.ws.ConnectAsync(new Uri($"ws://{host}:{port}/"), ct);
             await c.CallAsync(BgsRoutes.Connection, 1, new ConnectRequest { UseBindlessRpc = true }, ct);
             var reply = await c.CallAsync(BgsRoutes.Authentication, 1, new LogonRequest { LogonOptions = new LogonOptions { AuthToken = ByteString.CopyFromUtf8("LOCAL:" + credential) } }, ct);
             return reply.Header.Status == 0 ? c : throw new UnauthorizedAccessException();

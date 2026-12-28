@@ -65,6 +65,9 @@ public sealed class Plugin : BaseUnityPlugin
                 harmony.Patch(m, postfix: new HarmonyMethod(typeof(Plugin), nameof(OwnedCountPostfix)));
         }
 
+        try { AutoStart.Install(harmony); }
+        catch (Exception e) { log.LogWarning("auto start not installed: " + e.Message); } // (another client version: the menu still works)
+
         // C3: the in-game shop answers from the local server (CommerceBridge)
         CommerceBridge.Install(harmony, host, log);
 
@@ -84,6 +87,8 @@ public sealed class Plugin : BaseUnityPlugin
 
         log.LogWarning($"HsLocalServer ACTIVE: client redirected to ws://{host}:{port} with the local token.");
     }
+
+    internal static void Info(string text) => log.LogInfo(text);
 
     private static readonly HashSet<string> Watched = new HashSet<string>
         { "CORE_REV_290", "CORE_ICC_025", "CORE_ICC_092", "CORE_ICC_213", "CORE_ICC_854", "CORE_ICC_912", "CORE_REV_990" };
@@ -150,7 +155,8 @@ public sealed class Plugin : BaseUnityPlugin
         if (UnityEngine.Application.platform != UnityEngine.RuntimePlatform.WindowsPlayer) return true;
         if ((bool)AccessTools.Field(AccessTools.TypeByName("Network"), "s_running").GetValue(null)) return true;
         // The mod loader marks its process so that children start without it; the new game needs it.
-        foreach (string mark in new[] { "DOORSTOP_DISABLE", "DOORSTOP_DISALBE", "DOORSTOP_INITIALIZED" })
+        // It comes back to the match, or to the menu when that ended meanwhile: it doesn't start a new search by itself.
+        foreach (string mark in new[] { "DOORSTOP_DISABLE", "DOORSTOP_DISALBE", "DOORSTOP_INITIALIZED", AutoStart.Variable })
             Environment.SetEnvironmentVariable(mark, null);
         try
         {

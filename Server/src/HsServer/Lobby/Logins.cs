@@ -11,12 +11,12 @@ namespace HsServer.Lobby;
 /// The credential is signed with a key kept in the accounts folder, so it survives a server restart and works on several
 /// devices; changing the password makes the old ones invalid (the hash is part of what is signed).
 /// A server that only listens on this PC asks for no login (<see cref="Required"/>).
-/// ponytail: nothing here is encrypted on the wire (plain TCP / HTTP / ws): TLS comes with hosting (a reverse proxy).
+/// Other PCs only get here through the encrypted port (Net/SecureDoor.cs).
 /// </summary>
 internal sealed class Logins(AccountStore accounts)
 {
     /// <summary>Open to the network = every door needs a credential. Loopback (this PC only, tests) = a bare name is enough.</summary>
-    public static bool Required => Program.RequireLogin || !System.Net.IPAddress.IsLoopback(Program.BindAddress);
+    public static bool Required => Program.RequireLogin || Program.DoorAddress != null;
 
     public const int MinPassword = 8, MaxPassword = 100;
     private const int Iterations = 100_000;

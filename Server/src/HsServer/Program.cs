@@ -43,11 +43,10 @@ internal static class Program
         };
     }
 
-    // local addition (friend play): where the lobby, game and shop listeners bind, and the address a client is told to
-    // connect its game to. Loopback unless the server is started with `--host <this PC's address>` (run-local.bat host <address>).
-    // The admin port always stays on loopback.
-    internal static System.Net.IPAddress BindAddress = System.Net.IPAddress.Loopback;
-    internal static string PublicHost = "127.0.0.1";
+    // local addition: every port listens on this PC only. Players on other PCs come in through one encrypted port
+    // (Net/SecureDoor.cs), which `--host <this PC's address>` opens to the network and `--door` on this PC only (to try it).
+    /// <summary>Where the encrypted port listens; null = there is none.</summary>
+    internal static System.Net.IPAddress DoorAddress;
     /// <summary>`--login`: ask for a signed-in player even when only this PC can connect (behind a proxy, or to try it).
     /// A server open to the network always asks (Lobby/Logins.cs).</summary>
     internal static bool RequireLogin;
@@ -64,15 +63,15 @@ internal static class Program
         if (Option(args, "--host") is string publicHost && System.Net.IPAddress.TryParse(publicHost, out _))
         {
             TwoPlayers = true;
-            PublicHost = publicHost;
             if (System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(publicHost)))
                 Log.Info("server", "two-player Arena matching is on, for clients on this PC only (host 127.0.0.1)");
             else
             {
-                BindAddress = System.Net.IPAddress.Any;
-                Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}: players sign in with a name and password (nothing is encrypted on the wire: don't reuse a real password).");
+                DoorAddress = System.Net.IPAddress.Any;
+                Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}, through the encrypted port only: players sign in with a name and password.");
             }
         }
+        if (args.Contains("--door")) DoorAddress ??= System.Net.IPAddress.Loopback;
         RequireLogin = args.Contains("--login");
         StateOption = Option(args, "--state") is string state ? Path.GetFullPath(state) : null;
         Log.Verbose = args.Contains("--verbose");
@@ -305,13 +304,31 @@ internal static class Program
         int adminPort = int.Parse(Option(args, "--admin-port") ?? Admin.AdminServer.DefaultPort.ToString());
         Admin.AdminConsole.Start(new Admin.AdminCommands(data), cts); // commands typed into this window
         var arenaServer = new Admin.ArenaServer(new Admin.AdminCommands(data), data.Accounts.Logins, int.Parse(Option(args, "--draft-port") ?? Admin.ArenaServer.DefaultPort.ToString()));
+        var lobbyServer = new LobbyServer(context, lobbyPort);
+        var gameServer = new Game.GameServer(allocations, gameOptions, gamePort);
+        var web = new Admin.DraftWeb(arenaServer, int.Parse(Option(args, "--web-port") ?? Admin.DraftWeb.DefaultPort.ToString())); // local addition (Mac players)
+        var shop = new Shop.CommerceServer(data, data.Shop, int.Parse(Option(args, "--shop-port") ?? Shop.CommerceServer.DefaultPort.ToString()));
+        Task door = Task.CompletedTask;
+        if (DoorAddress != null)
+        {
+            var secure = new Net.SecureDoor(Path.Combine(StateDir(root), "door.pfx"), int.Parse(Option(args, "--door-port") ?? Net.SecureDoor.DefaultPort.ToString()));
+            secure.Services["lobby"] = (stream, _, host) => lobbyServer.ServeAsync(stream, host, cts.Token);
+            secure.Services["game"] = (stream, _, _) => gameServer.ServeAsync(stream, cts.Token);
+            secure.Services["draft"] = (stream, from, _) => arenaServer.ServeAsync(stream, from, cts.Token);
+            secure.Services["web"] = (stream, from, _) => web.ServeAsync(stream, from, cts.Token);
+            secure.Services["shop"] = (stream, _, _) => shop.ServeAsync(stream, cts.Token);
+            secure.Setup = (stream, request) => web.ServeSetupAsync(stream, request, secure, cts.Token);
+            arenaServer.Door = secure;
+            door = secure.RunAsync(DoorAddress, cts.Token);
+        }
         Task.WaitAll(
-            new LobbyServer(context, lobbyPort).RunAsync(cts.Token),
-            new Game.GameServer(allocations, gameOptions, gamePort).RunAsync(cts.Token),
+            door,
+            lobbyServer.RunAsync(cts.Token),
+            gameServer.RunAsync(cts.Token),
             arenaServer.RunAsync(cts.Token), // local addition
-            new Admin.DraftWeb(arenaServer, int.Parse(Option(args, "--web-port") ?? Admin.DraftWeb.DefaultPort.ToString())).RunAsync(cts.Token), // local addition (Mac players)
+            web.RunAsync(cts.Token),
             new Admin.AdminServer(new Admin.AdminCommands(data), adminPort).RunAsync(cts.Token),
-            new Shop.CommerceServer(data, data.Shop, int.Parse(Option(args, "--shop-port") ?? Shop.CommerceServer.DefaultPort.ToString())).RunAsync(cts.Token));
+            shop.RunAsync(cts.Token));
         return 0;
     }
 

@@ -73,7 +73,7 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var listener = new TcpListener(Program.BindAddress, port);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
         listener.Start();
         Log.Info("game", $"listening on 127.0.0.1:{port}");
         try
@@ -81,58 +81,61 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => ServeAsync(client, ct), ct);
+                client.NoDelay = true;
+                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), ct); }, ct);
             }
         }
         catch (OperationCanceledException) { }
         finally { listener.Stop(); }
     }
 
-    private async Task ServeAsync(TcpClient client, CancellationToken ct)
+    /// <summary>One client's game connection, on this PC or through the encrypted port (Net/SecureDoor.cs).</summary>
+    internal async Task ServeAsync(Stream stream, CancellationToken ct)
     {
         string id = "g" + Interlocked.Increment(ref connections);
-        using (client)
+        var connection = new GameConnection(stream);
+        try
         {
-            client.NoDelay = true;
-            var connection = new GameConnection(client.GetStream());
-            try
+            (int type, byte[] body) = (0, null);
+            using (var patience = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                var (type, body) = await connection.ReadAsync(ct);
-                if (type != PegasusPackets.IdOf<PegasusGame.Handshake>()) throw new InvalidDataException($"expected Handshake, got {type}");
-                var handshake = PegasusPackets.Deserialize<PegasusGame.Handshake>(body);
-                GameAllocation allocation = allocations.Claim(handshake.GameHandle, handshake.Password);
-                if (allocation == null) throw new InvalidDataException($"unknown game {handshake.GameHandle} or wrong password");
-                if (allocation.Pvp != null)
-                {
-                    Log.Info(id, $"handshake ok: game {allocation.GameHandle}, two-player game, seat {allocation.Seat}");
-                    await allocation.Pvp.RunAsync(connection, allocation.Seat, id, ct);
-                }
-                else if (allocation.Engine != null)
-                {
-                    EngineGame game;
-                    lock (allocation)
-                        game = allocation.Game ??= new EngineGame(allocation.Engine, options)
-                        {
-                            Finished = allocation.Finished, Release = () => allocations.Remove(allocation),
-                        };
-                    Log.Info(id, $"handshake ok: game {allocation.GameHandle}, scenario {allocation.Scenario}, engine game" +
-                                 (game.Connections > 0 ? " (reconnect)" : ""));
-                    await game.RunAsync(connection, id, ct);
-                }
-                else
-                {
-                    Log.Info(id, $"handshake ok: game {allocation.GameHandle}, scenario {allocation.Scenario}, replaying {allocation.Match}");
-                    await new ReplayGame(connection, allocation.Match, options, id).RunAsync(ct);
-                }
+                patience.CancelAfter(TimeSpan.FromSeconds(15)); // (nobody knows yet who this is: no waiting for ever, no large frame)
+                (type, body) = await connection.ReadAsync(patience.Token, most: 64 * 1024);
             }
-            catch (Exception e) when (e is IOException or EndOfStreamException or OperationCanceledException)
+            if (type != PegasusPackets.IdOf<PegasusGame.Handshake>()) throw new InvalidDataException($"expected Handshake, got {type}");
+            var handshake = PegasusPackets.Deserialize<PegasusGame.Handshake>(body);
+            GameAllocation allocation = allocations.Claim(handshake.GameHandle, handshake.Password);
+            if (allocation == null) throw new InvalidDataException($"unknown game {handshake.GameHandle} or wrong password");
+            if (allocation.Pvp != null)
             {
-                Log.Info(id, "game connection ended: " + e.Message);
+                Log.Info(id, $"handshake ok: game {allocation.GameHandle}, two-player game, seat {allocation.Seat}");
+                await allocation.Pvp.RunAsync(connection, allocation.Seat, id, ct);
             }
-            catch (Exception e)
+            else if (allocation.Engine != null)
             {
-                Log.Error(id, e.ToString());
+                EngineGame game;
+                lock (allocation)
+                    game = allocation.Game ??= new EngineGame(allocation.Engine, options)
+                    {
+                        Finished = allocation.Finished, Release = () => allocations.Remove(allocation),
+                    };
+                Log.Info(id, $"handshake ok: game {allocation.GameHandle}, scenario {allocation.Scenario}, engine game" +
+                             (game.Connections > 0 ? " (reconnect)" : ""));
+                await game.RunAsync(connection, id, ct);
             }
+            else
+            {
+                Log.Info(id, $"handshake ok: game {allocation.GameHandle}, scenario {allocation.Scenario}, replaying {allocation.Match}");
+                await new ReplayGame(connection, allocation.Match, options, id).RunAsync(ct);
+            }
+        }
+        catch (Exception e) when (e is IOException or EndOfStreamException or OperationCanceledException)
+        {
+            Log.Info(id, "game connection ended: " + e.Message);
+        }
+        catch (Exception e)
+        {
+            Log.Error(id, e.ToString());
         }
     }
 }
@@ -159,17 +162,17 @@ internal sealed class GameOptions
 }
 
 /// <summary>Framed reader/writer for one game TCP connection. Reads run on one task, writes are serialized.</summary>
-internal sealed class GameConnection(NetworkStream stream)
+internal sealed class GameConnection(Stream stream)
 {
     private readonly SemaphoreSlim writeLock = new(1, 1);
 
-    public async Task<(int Type, byte[] Body)> ReadAsync(CancellationToken ct)
+    public async Task<(int Type, byte[] Body)> ReadAsync(CancellationToken ct, int most = 8 * 1024 * 1024)
     {
         byte[] head = new byte[8];
         await stream.ReadExactlyAsync(head, ct);
         int type = BinaryPrimitives.ReadInt32LittleEndian(head);
         int size = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(4));
-        if (size < 0 || size > 8 * 1024 * 1024) throw new InvalidDataException($"bad game frame size {size}");
+        if (size < 0 || size > most) throw new InvalidDataException($"bad game frame size {size}");
         byte[] body = new byte[size];
         await stream.ReadExactlyAsync(body, ct);
         return (type, body);

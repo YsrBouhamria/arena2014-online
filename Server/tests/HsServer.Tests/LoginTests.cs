@@ -4,14 +4,14 @@ using HsServer.Lobby;
 namespace HsServer.Tests;
 
 /// <summary>Accounts with a password (Lobby/Logins.cs): who gets in at the lobby logon, and who doesn't.</summary>
-[Collection("bind address")] // changes Program.BindAddress
+[Collection("bind address")] // changes Program.DoorAddress
 public class LoginTests
 {
     [Fact]
     public void Only_a_signed_in_credential_opens_a_server_that_is_open_to_the_network()
     {
         string dir = Path.Combine(Path.GetTempPath(), "hsserver-logins-" + Guid.NewGuid().ToString("N"));
-        IPAddress before = Program.BindAddress;
+        IPAddress? before = Program.DoorAddress;
         try
         {
             var store = new AccountStore(dir, new RecordedAccount(), null, null);
@@ -22,7 +22,7 @@ public class LoginTests
             Assert.Equal("Bob", store.NameForLogon("LOCAL:Bob"));
             Assert.Equal("default", store.NameForLogon(LobbySession.LocalAuthToken));
 
-            Program.BindAddress = IPAddress.Any;
+            Program.DoorAddress = IPAddress.Loopback; // (any door at all, the one for tests too)
             Assert.True(Logins.Required);
 
             Assert.NotNull(logins.Register("Ann", "short"));
@@ -101,7 +101,7 @@ public class LoginTests
         }
         finally
         {
-            Program.BindAddress = before;
+            Program.DoorAddress = before!;
             Directory.Delete(dir, recursive: true);
         }
     }
