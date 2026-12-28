@@ -75,5 +75,9 @@ state, logs, and any built program. `setup.bat` builds those from your own insta
 Trying the launcher: `ARENA2014_HOME=<folder>` gives it its own settings and accounts (two of them on one PC can host and
 join each other), `ARENA2014_DEMO=pick|hero|ready` shows the draft screens without a server, `ARENA2014_SCALE=1.5` a display scaling.
 
+`ARENA2014_TEST_HOST=<this PC's network address>` makes `ServerProcessTests` run the launcher's copy of the server open to the
+network on port 1125 for about a minute, with one player coming in over that address.
+
 Known gaps: run rewards are empty. The Mac setup is tested only as far as Windows allows (the download, the key check and
-the tunnel, not the game), and hosting over the internet has not been tried with a real router yet.
+the tunnel, not the game), and hosting has not been tried
+from a second PC or over the internet yet.

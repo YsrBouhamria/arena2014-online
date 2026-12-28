@@ -27,6 +27,11 @@ namespace HsServer.Tests;
 /// game and started again. Bob is on another PC: everything of his goes through the encrypted port, by the launcher's Tunnel.</summary>
 public class ServerProcessTests(ITestOutputHelper output)
 {
+    // ARENA2014_TEST_HOST=<this PC's network address>: the launcher's own copy of the server, open to the network on port
+    // 1125 for as long as the test runs. Without it everything stays on this PC.
+    private static readonly string? Network = Environment.GetEnvironmentVariable("ARENA2014_TEST_HOST");
+    private static readonly string Host = Network ?? "127.0.0.1";
+
     [Fact]
     public async Task Two_players_queue_play_and_are_rated_across_a_server_restart()
     {
@@ -43,7 +48,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.Equal("error: sign in first", await server.AskAsync("Ann", "status"));
             string ann = await server.SignUpAsync("Ann");
             string[] key = (await server.AskAsync(ann, "door")).Trim().Split(' ');
-            Invite invite = Invite.Parse($"come and play! arena2014://127.0.0.1:{key[1]}/{key[2]}/ABCDE see you")!;
+            Invite invite = Invite.Parse($"come and play! arena2014://{Host}:{key[1]}/{key[2]}/ABCDE see you")!;
             Assert.Equal((server.DoorPort, "ABCDE"), (invite.Port, invite.Lobby));
             var ports = new[] { (server.LobbyPort, "lobby"), (server.GamePort, "game"), (server.DraftPort, "draft"), (server.WebPort, "web") };
             tunnel = await Tunnel.OpenAsync(invite, ports);
@@ -52,6 +57,9 @@ public class ServerProcessTests(ITestOutputHelper output)
             var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(invite with { Key = new string('A', 43) }, ports));
             Assert.Contains("not the one that made this invite", wrong.Message);
             await RefusalsAsync(invite, ct);
+            if (Network != null)
+                foreach (var (port, _) in ports) // only the encrypted port is there for others
+                    await Assert.ThrowsAnyAsync<SocketException>(async () => { using var tcp = new TcpClient(); await tcp.ConnectAsync(Host, port, ct); });
             // Bob changes the password in the launcher, then on the web page: only the newest credential works
             string bob1 = bob, bob2 = await server.AskAsync("Bob", $"password {Server.Password}\ttest-password-2");
             Assert.StartsWith("ok ", bob2);
@@ -114,6 +122,14 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.StartsWith("rating 1016: 1 won of 1", await server.AskAsync(winner, "rating"));
             Assert.StartsWith("rating 984: 0 won of 1", await server.AskAsync(loser, "rating"));
             Assert.Null(await again.UnfinishedAsync(ct));
+            if (Network != null)
+            {
+                // someone on another PC guessing passwords: 30 wrong ones close the door for that address, and for no other
+                for (int i = 0; i < 7; i++) await server.SignUpAsync("Guess" + i);
+                for (int i = 0; i < 30; i++) Assert.StartsWith("error: wrong name or password", await server.AskAsync("Guess" + i / 5, "login wrong-guess", tunnel.Address));
+                Assert.Contains("your address", await server.AskAsync("Guess6", "login " + Server.Password, tunnel.Address));
+                Assert.StartsWith("ok ", await server.AskAsync("Guess6", "login " + Server.Password));
+            }
             foreach (string secret in new[] { ann, bob, bob1, Server.Password, "test-password-2", "test-password-3" }) Assert.DoesNotContain(secret, server.AllLogs);
         }
         catch (Exception) { output.WriteLine(server.Log); throw; }
@@ -131,7 +147,7 @@ public class ServerProcessTests(ITestOutputHelper output)
         async Task<string> Say(string text, bool tls = true)
         {
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, to.Port, ct);
+            await tcp.ConnectAsync(to.Host, to.Port, ct);
             Stream s = tcp.GetStream();
             if (tls)
             {
@@ -217,6 +233,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     private sealed class Server
     {
         public const string Password = "test-password-1";
+        private static string Installed => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../run/HsServer.exe"));
         public int LobbyPort, GamePort, DraftPort, WebPort, DoorPort;
         private Process process = null!;
         private readonly StringBuilder log = new();
@@ -227,11 +244,13 @@ public class ServerProcessTests(ITestOutputHelper output)
         public static async Task<Server> StartAsync(string state, CancellationToken ct, Server? after = null)
         {
             var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), WebPort = after?.WebPort ?? FreePort(), DoorPort = after?.DoorPort ?? FreePort(), before = after?.AllLogs ?? "" };
-            var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
+            if (Network != null) s.DoorPort = 1125;
+            var info = new ProcessStartInfo(Network == null ? "dotnet" : Installed) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
+            if (Network == null) info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "HsServer.dll"));
             foreach (string a in new[]
             {
-                Path.Combine(AppContext.BaseDirectory, "HsServer.dll"), "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
-                "--host", "127.0.0.1", "--login", "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
+                "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
+                "--host", Host, "--login", "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
                 "--draft-port", s.DraftPort.ToString(), "--web-port", s.WebPort.ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
             }) info.ArgumentList.Add(a);
             s.process = Process.Start(info)!;
