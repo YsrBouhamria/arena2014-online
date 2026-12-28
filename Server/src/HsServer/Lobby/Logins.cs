@@ -23,9 +23,34 @@ internal sealed class Logins(AccountStore accounts)
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
     public const string Refused = "error: sign in first";
 
-    // ponytail: failed logins are counted per name, in memory (5 wrong = 1 minute locked). Per-address limits and a limit
-    // on new registrations belong to the hosting phase.
+    // Failed logins are counted per name (5 wrong = 1 minute locked) and per address, new accounts per address. In memory: a
+    // restart forgets them. This PC (loopback) has no address limit.
+    // ponytail: an IPv4 address is one player; a household or a provider's shared address shares its limit
+    public const int AccountsPerHour = 5, WrongPerTenMinutes = 30;
     private readonly Dictionary<string, (int Fails, DateTime LockedUntil)> failures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<DateTime>> registered = new(), wrong = new();
+    internal Func<DateTime> Now = () => DateTime.UtcNow; // (tests)
+
+    // Too many entries for this address in the window? Old ones are dropped, for every address.
+    private bool TooMany(Dictionary<string, List<DateTime>> seen, System.Net.IPAddress from, int most, TimeSpan window)
+    {
+        foreach (string key in seen.Keys.ToList())
+        {
+            seen[key].RemoveAll(t => Now() - t > window);
+            if (seen[key].Count == 0) seen.Remove(key);
+        }
+        return KeyOf(from) is string me && seen.TryGetValue(me, out var mine) && mine.Count >= most;
+    }
+
+    private void Count(Dictionary<string, List<DateTime>> seen, System.Net.IPAddress from)
+    {
+        if (KeyOf(from) is not string me) return;
+        if (!seen.TryGetValue(me, out var mine)) seen[me] = mine = new();
+        mine.Add(Now());
+    }
+
+    private static string KeyOf(System.Net.IPAddress from) =>
+        from == null || System.Net.IPAddress.IsLoopback(from) ? null : (from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from).ToString();
     private byte[] key;
 
     private sealed record Auth(string Salt, string Hash);
@@ -49,37 +74,79 @@ internal sealed class Logins(AccountStore accounts)
 
     /// <summary>Set the password of a name that has none yet (a new account, or one made before passwords existed).
     /// Returns what is wrong, or null.</summary>
-    public string Register(string name, string password)
+    public string Register(string name, string password, System.Net.IPAddress from = null)
     {
         name = (name ?? "").Trim();
         if (!NameAllowed(name)) return "that name can't be used (letters, digits, - and _, up to 24)";
-        if (password == null || password.Length < MinPassword || password.Length > MaxPassword) return $"the password needs {MinPassword} to {MaxPassword} characters";
+        if (Unfit(password) is string unfit) return unfit;
         lock (failures)
         {
             if (Load(name) != null) return "that name is taken";
+            if (TooMany(registered, from, AccountsPerHour, TimeSpan.FromHours(1))) return "too many new accounts from your address: try again in an hour";
             accounts.Get(name);
-            byte[] salt = RandomNumberGenerator.GetBytes(16);
-            StateFiles.WriteAtomic(AuthFile(name), JsonSerializer.SerializeToUtf8Bytes(new Auth(Convert.ToBase64String(salt), Convert.ToBase64String(HashOf(password, salt)))));
+            Store(name, password);
+            Count(registered, from);
         }
         Log.Info("accounts", $"{name} registered");
         return null;
     }
 
+    private static string Unfit(string password) =>
+        password == null || password.Length < MinPassword || password.Length > MaxPassword ? $"the password needs {MinPassword} to {MaxPassword} characters"
+        : password.Any(char.IsControl) ? "the password can't have tabs or line breaks" : null;
+
+    private void Store(string name, string password)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        StateFiles.WriteAtomic(AuthFile(name), JsonSerializer.SerializeToUtf8Bytes(new Auth(Convert.ToBase64String(salt), Convert.ToBase64String(HashOf(password, salt)))));
+    }
+
+    /// <summary>A new password for someone who knows the old one: a new credential (every older one stops working), or null
+    /// with what is wrong.</summary>
+    public string Change(string name, string old, string password, out string problem, System.Net.IPAddress from = null)
+    {
+        lock (failures)
+        {
+            if (Login(name, old, out problem, from) == null) return null;
+            if ((problem = Unfit(password)) != null) return null;
+            Store(name.Trim(), password);
+            Log.Info("accounts", $"{name.Trim()} changed the password");
+            return Login(name, password, out problem, from);
+        }
+    }
+
+    /// <summary>For a player who forgot it, by whoever runs the server (`account password NAME`): a new random password to pass
+    /// on, or null when no such account signs in with a password.</summary>
+    public string Reset(string name)
+    {
+        lock (failures)
+        {
+            if (!NameAllowed(name) || Load(name) == null) return null;
+            string password = RandomNumberGenerator.GetString("abcdefghijkmnpqrstuvwxyz23456789", 12);
+            Store(name, password);
+            failures.Remove(name);
+            Log.Info("accounts", $"{name}: password reset by the server's admin");
+            return password;
+        }
+    }
+
     /// <summary>Name and password → a credential, or null with what is wrong.</summary>
-    public string Login(string name, string password, out string problem)
+    public string Login(string name, string password, out string problem, System.Net.IPAddress from = null)
     {
         name = (name ?? "").Trim();
         problem = "wrong name or password";
         if (!NameAllowed(name) || password == null || password.Length > MaxPassword) return null;
         lock (failures)
         {
-            if (failures.TryGetValue(name, out var f) && f.LockedUntil > DateTime.UtcNow) { problem = "too many wrong passwords: wait a minute"; return null; }
+            if (failures.TryGetValue(name, out var f) && f.LockedUntil > Now()) { problem = "too many wrong passwords: wait a minute"; return null; }
+            if (TooMany(wrong, from, WrongPerTenMinutes, TimeSpan.FromMinutes(10))) { problem = "too many wrong passwords from your address: wait ten minutes"; return null; }
             Auth auth = Load(name);
             if (auth == null) { problem = "no account has that name"; return null; }
             if (!CryptographicOperations.FixedTimeEquals(HashOf(password, Convert.FromBase64String(auth.Salt)), Convert.FromBase64String(auth.Hash)))
             {
                 int fails = f.Fails + 1;
-                failures[name] = fails >= 5 ? (0, DateTime.UtcNow.AddMinutes(1)) : (fails, default);
+                failures[name] = fails >= 5 ? (0, Now().AddMinutes(1)) : (fails, default);
+                Count(wrong, from);
                 Log.Warn("accounts", $"wrong password for {name}");
                 return null;
             }

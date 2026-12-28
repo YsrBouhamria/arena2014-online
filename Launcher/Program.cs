@@ -322,7 +322,7 @@ internal sealed class MainForm : Form
     private readonly CardView[] picks = { new(), new(), new() };
     private readonly DeckList deck = new();
     private readonly RoundButton newRun = new() { Caption = "New run" }, auto = new() { Caption = "Auto-draft" }, retire = new() { Caption = "Retire run" },
-        back = new() { Caption = "Change connection" }, play = new() { Caption = "PLAY", Primary = true, Size = 18f }, copy = new() { Caption = "Copy my address" }, mac = new() { Caption = "Mac line" },
+        back = new() { Caption = "Connection" }, password = new() { Caption = "Password" }, play = new() { Caption = "PLAY", Primary = true, Size = 18f }, copy = new() { Caption = "Copy my address" }, mac = new() { Caption = "Mac line" },
         lobbyCreate = new() { Caption = "Create lobby" }, lobbyJoin = new() { Caption = "Join" }, lobbyLeave = new() { Caption = "Leave lobby" };
     private readonly Label lobbyStatus = new();
     private readonly TextBox lobbyCode = new() { MaxLength = 5, CharacterCasing = CharacterCasing.Upper };
@@ -498,12 +498,14 @@ internal sealed class MainForm : Form
         Styled(connection, 10f, Theme.Dim).SetBounds(310, 552, 440, 60);
         copy.SetBounds(768, 548, 148, 30);
         mac.SetBounds(922, 548, 86, 30);
-        back.SetBounds(768, 586, 240, 30);
+        back.SetBounds(768, 586, 148, 30);
+        password.SetBounds(922, 586, 86, 30);
+        password.Click += async (_, _) => await ChangePasswordAsync();
         copy.Click += (_, _) => { Clipboard.SetText(HostAddress); connection.Text = "Address copied: " + HostAddress + "\nSend it to your friend."; };
         // a friend on a Mac pastes this into Terminal: the server hands out the setup script and the draft page (port 1124)
         mac.Click += (_, _) => { Clipboard.SetText($"bash <(curl -fsS http://{HostAddress}:1124/mac)"); connection.Text = "Mac setup line copied.\nYour friend pastes it into Terminal (needs Hearthstone installed)."; };
         back.Click += (_, _) => { draftPage.Visible = false; connectPage.Visible = true; Invalidate(); };
-        draftPage.Controls.AddRange(new Control[] { heading, subheading, message, side, newRun, auto, retire, play, connection, copy, mac, back });
+        draftPage.Controls.AddRange(new Control[] { heading, subheading, message, side, newRun, auto, retire, play, connection, copy, mac, back, password });
     }
 
     private void SetMode(bool host)
@@ -680,6 +682,7 @@ internal sealed class MainForm : Form
             if (!await SignInAsync()) return;
             connection.Text = hosting ? $"Hosting on {HostAddress}\n" + (hostAddress.Text == Internet ? internetNote : "Your friend chooses Join and enters that address.") : $"Connected to {draftHost}";
             copy.Visible = mac.Visible = hosting;
+            password.Visible = credential.Length > 0; // (a server for this PC only has no passwords)
             connectPage.Visible = false;
             draftPage.Visible = true;
             await DraftAsync("status");
@@ -771,6 +774,19 @@ internal sealed class MainForm : Form
             using var zip = new ZipArchive(payload);
             await Task.Run(() => zip.ExtractToDirectory(gameDir, overwriteFiles: true));
         }
+        else UpdatePlugin(plugin);
+    }
+
+    // The plugin of an older launcher is replaced; one built here later than this launcher's is kept.
+    private static void UpdatePlugin(string plugin)
+    {
+        using Stream payload = typeof(MainForm).Assembly.GetManifestResourceStream("payload.zip");
+        if (payload == null) return;
+        using var zip = new ZipArchive(payload);
+        ZipArchiveEntry ours = zip.GetEntry("BepInEx/plugins/HsLocalServer.dll");
+        if (ours == null || ours.LastWriteTime.DateTime <= File.GetLastWriteTime(plugin)) return;
+        try { ours.ExtractToFile(plugin, overwrite: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the game is running with it: the next start replaces it
     }
 
     private static string LiveInstall()
@@ -820,6 +836,36 @@ internal sealed class MainForm : Form
         passBox.Text = "";
         SaveSettings();
         return true;
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        using var form = new Form
+        {
+            Text = "Change password", ClientSize = new Size(320, 178), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = BackColor, ForeColor = Theme.Ink, Font = Font,
+        };
+        TextBox old = new() { UseSystemPasswordChar = true, MaxLength = 100, PlaceholderText = "Password now", AccessibleName = "Password now" },
+            fresh = new() { UseSystemPasswordChar = true, MaxLength = 100, PlaceholderText = "New password (8 or more characters)", AccessibleName = "New password" };
+        Field(old);
+        Field(fresh);
+        old.SetBounds(20, 20, 280, 30);
+        fresh.SetBounds(20, 60, 280, 30);
+        var ok = new Button { Text = "Change", DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat };
+        ok.SetBounds(110, 120, 90, 34);
+        cancel.SetBounds(210, 120, 90, 34);
+        form.Controls.AddRange(new Control[] { old, fresh, ok, cancel });
+        form.AcceptButton = ok;
+        form.CancelButton = cancel;
+        if (form.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            string answer = await SendAsync($"{PlayerName}\tpassword {old.Text}\t{fresh.Text}");
+            if (answer.StartsWith("ok ")) { credential = answer[3..].Trim(); SaveSettings(); }
+            connection.Text = answer.StartsWith("ok ") ? "Password changed. Sign in again on your other devices.\nA running game needs a restart from here." : "Not changed: " + Regex.Replace(answer, "^error: ", "");
+        }
+        catch (Exception e) { connection.Text = "Not changed: " + e.Message; }
     }
 
     private string rating = "";

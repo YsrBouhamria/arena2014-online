@@ -38,6 +38,17 @@ public class ServerProcessTests(ITestOutputHelper output)
             // accounts and decks, over the launcher's port
             Assert.Equal("error: sign in first", await server.AskAsync("Ann", "status"));
             string ann = await server.SignUpAsync("Ann"), bob = await server.SignUpAsync("Bob");
+            // Bob changes the password in the launcher, then on the web page: only the newest credential works
+            string bob1 = bob, bob2 = await server.AskAsync("Bob", $"password {Server.Password}\ttest-password-2");
+            Assert.StartsWith("ok ", bob2);
+            using (var http = new HttpClient())
+            {
+                var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["name"] = "Bob", ["password"] = "test-password-2", ["change"] = "test-password-3" });
+                bob = await (await http.PostAsync($"http://127.0.0.1:{server.WebPort}/login", form, ct)).Content.ReadAsStringAsync(ct);
+            }
+            Assert.StartsWith("ok ", bob);
+            bob = bob[3..].Trim();
+            foreach (string dead in new[] { "Bob", bob1, bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status"));
             foreach (string who in new[] { ann, bob }) Assert.Contains("deck ready", await server.AskAsync(who, "auto"));
 
             // the lobby: a bare name is refused, a credential gets in
@@ -83,7 +94,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.StartsWith("rating 984: 0 won of 1", await server.AskAsync(loser, "rating"));
             Assert.Empty(Directory.GetFiles(Path.Combine(state, "games")));
             Assert.Null(await again.UnfinishedAsync(ct));
-            foreach (string secret in new[] { ann, bob, Server.Password }) Assert.DoesNotContain(secret, server.AllLogs);
+            foreach (string secret in new[] { ann, bob, bob1, Server.Password, "test-password-2", "test-password-3" }) Assert.DoesNotContain(secret, server.AllLogs);
         }
         catch (Exception) { output.WriteLine(server.Log); throw; }
         finally
@@ -149,7 +160,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     private sealed class Server
     {
         public const string Password = "test-password-1";
-        public int LobbyPort, GamePort, DraftPort;
+        public int LobbyPort, GamePort, DraftPort, WebPort;
         private Process process = null!;
         private readonly StringBuilder log = new();
         private string before = "";
@@ -158,13 +169,13 @@ public class ServerProcessTests(ITestOutputHelper output)
 
         public static async Task<Server> StartAsync(string state, CancellationToken ct, Server? after = null)
         {
-            var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), before = after?.AllLogs ?? "" };
+            var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), WebPort = after?.WebPort ?? FreePort(), before = after?.AllLogs ?? "" };
             var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
             foreach (string a in new[]
             {
                 Path.Combine(AppContext.BaseDirectory, "HsServer.dll"), "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
                 "--host", "127.0.0.1", "--login", "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
-                "--draft-port", s.DraftPort.ToString(), "--web-port", FreePort().ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
+                "--draft-port", s.DraftPort.ToString(), "--web-port", s.WebPort.ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
             }) info.ArgumentList.Add(a);
             s.process = Process.Start(info)!;
             s.process.OutputDataReceived += (_, e) => { lock (s.log) s.log.Append(e.Data).Append('\n'); };

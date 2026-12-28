@@ -173,6 +173,7 @@ internal sealed class AdminCommands(ServerData data)
                                                  gone for good; "now" = gone at once
         account restore <name>                   bring back a deleted account within its 24 hours
         account info <name>                      = show <name>
+        account password <name>                  a new random password for a player who forgot theirs (they can change it)
         (run-local.bat player <name> starts as <name> and makes it the active account; names: letters, digits, - and _)
         """;
 
@@ -248,6 +249,10 @@ internal sealed class AdminCommands(ServerData data)
                 return new Result(true, $"account {Arg(1)} restored");
             case "info" when Arg(1) != null:
                 return Show(Arg(1));
+            case "password" when Arg(1) != null:
+                return store.Logins.Reset(Arg(1)) is string password
+                    ? new Result(true, $"{Arg(1)}'s new password: {password}\n(where they were signed in they sign in again; they can change it in the launcher)")
+                    : Error($"{Arg(1)} has no password on this server");
             default:
                 return Error("unknown or incomplete account command\n\n" + AccountHelp);
         }

@@ -68,7 +68,7 @@ internal static class CommerceBridge
         Type currencyManager = AccessTools.TypeByName("CurrencyManager");
         if (currencyManager != null && AccessTools.Method(currencyManager, "RefreshWallet") is { } refresh)
             harmony.Patch(refresh, postfix: new HarmonyMethod(typeof(CommerceBridge), nameof(RefreshWalletPostfix)));
-        log.LogInfo($"CommerceBridge: shop requests go to {host}:{port} as player '{player}'.");
+        log.LogInfo($"CommerceBridge: shop requests go to {host}:{port} as player '{player.Split('.')[0]}'."); // (a credential is Name.expiry.signature: never log it)
     }
 
     private static void ShopStatusPostfix(string message) => log.LogInfo("[shop] " + message);

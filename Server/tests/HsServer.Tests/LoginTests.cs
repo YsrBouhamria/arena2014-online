@@ -60,6 +60,43 @@ public class LoginTests
             Assert.Null(logins.Login("Bob", "bob-password", out problem));
             Assert.StartsWith("too many", problem);
 
+            // a changed password: the old one and its credentials stop working, other players' stay
+            Assert.Null(logins.Change("Ann", "not-it-at-all", "ann-password-2", out problem));
+            Assert.Null(logins.Change("Ann", "ann-password", "short", out problem));
+            Assert.StartsWith("the password needs", problem);
+            Assert.Null(logins.Change("Ann", "ann-password", "tab\tinside-it", out problem));
+            Assert.Equal("Ann", logins.Resolve(ann));
+            string changed = logins.Change("ann", "ann-password", "ann-password-2", out problem)!;
+            Assert.Null(problem);
+            Assert.Equal("Ann", logins.Resolve(changed));
+            Assert.Null(logins.Resolve(ann));
+            Assert.Null(logins.Login("Ann", "ann-password", out _));
+            Assert.Equal("Bob", logins.Resolve(bob));
+
+            // the admin's reset; it also ends Bob's lock
+            Assert.Null(logins.Reset("Nobody"));
+            string given = logins.Reset("Bob")!;
+            Assert.Null(logins.Resolve(bob));
+            Assert.NotNull(logins.Login("Bob", given, out _));
+
+            // limits per address: five new accounts an hour, thirty wrong passwords in ten minutes; not for this PC
+            DateTime now = DateTime.UtcNow;
+            logins.Now = () => now;
+            IPAddress far = IPAddress.Parse("203.0.113.7"), other = IPAddress.Parse("203.0.113.8");
+            for (int i = 0; i < 5; i++) Assert.Null(logins.Register("far" + i, "long-enough-1", far));
+            Assert.StartsWith("too many new accounts", logins.Register("far5", "long-enough-1", far.MapToIPv6()));
+            Assert.Null(logins.Register("far5", "long-enough-1", other));
+            Assert.Null(logins.Register("far6", "long-enough-1", IPAddress.Loopback));
+            for (int i = 0; i < 30; i++) logins.Login("far" + i % 7, "wrong-guess", out _, far); // (spread over names: none is locked by itself)
+            Assert.Null(logins.Login("Ann", "ann-password-2", out problem, far));
+            Assert.Contains("your address", problem);
+            Assert.NotNull(logins.Login("Ann", "ann-password-2", out _, other));
+            now += TimeSpan.FromMinutes(11);
+            Assert.NotNull(logins.Login("Ann", "ann-password-2", out _, far));
+            Assert.NotNull(logins.Register("far7", "long-enough-1", far));
+            now += TimeSpan.FromMinutes(50);
+            Assert.Null(logins.Register("far7", "long-enough-1", far));
+
             Assert.DoesNotContain("ann-password", File.ReadAllText(Path.Combine(dir, "ann", "auth.json")));
         }
         finally

@@ -13,11 +13,17 @@ namespace HsServer.Admin;
 internal sealed class ArenaServer(AdminCommands commands, Logins logins, int port)
 {
     /// <summary>"login" or "register" (which also logs in) with a password: "ok CREDENTIAL" or "error: ...". Never logged.</summary>
-    internal string SignIn(string name, bool register, string password)
+    internal string SignIn(string name, bool register, string password, System.Net.IPAddress from)
     {
-        if (register && logins.Register(name, password) is string wrong) return "error: " + wrong;
-        return logins.Login(name, password, out string problem) is string credential ? "ok " + credential : "error: " + problem;
+        if (register && logins.Register(name, password, from) is string wrong) return "error: " + wrong;
+        return logins.Login(name, password, out string problem, from) is string credential ? "ok " + credential : "error: " + problem;
     }
+
+    /// <summary>"password OLD TAB NEW": a new credential, as a login gives it (the old ones stop working).</summary>
+    internal string ChangePassword(string name, string old, string password, System.Net.IPAddress from) =>
+        logins.Change(name, old, password, out string problem, from) is string credential ? "ok " + credential : "error: " + problem;
+
+    internal static System.Net.IPAddress AddressOf(TcpClient client) => (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address;
 
     public const int DefaultPort = 1123;
     private static readonly string[] Allowed = { "status", "start", "pick", "auto", "deck", "retire", "lobby", "rating", "ladder" };
@@ -93,8 +99,10 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
                 string[] parts = line.Split('\t', 2);
                 string command = parts.Length > 1 ? parts[1] : "status";
                 // "name TAB login PASSWORD" / "name TAB register PASSWORD": the password is the rest of the line
-                string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..])
-                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..])
+                string[] passwords = command.StartsWith("password ") ? command[9..].Split('\t', 2) : Array.Empty<string>();
+                string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..], AddressOf(client))
+                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..], AddressOf(client))
+                    : passwords.Length == 2 ? ChangePassword(parts[0], passwords[0], passwords[1], AddressOf(client))
                     : await AnswerAsync(parts[0], command);
                 await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);
             }

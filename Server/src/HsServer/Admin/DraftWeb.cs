@@ -62,13 +62,15 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                     .GroupBy(p => p[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1].Replace('+', ' ')));
                 if (request.Length < 2) return;
                 string[] target = request[1].Split('?', 2);
-                // POST /login, body name=..&password=..[&new=1]: "ok CREDENTIAL" or "error: ..." (the password never goes in a URL)
+                // POST /login, body name=..&password=..[&new=1 | &change=NEW PASSWORD]: "ok CREDENTIAL" or "error: ..." (the password never goes in a URL)
                 if (request[0] == "POST" && target[0] == "/login" && length is > 0 and <= 2000)
                 {
                     char[] body = new char[length]; // ponytail: counts chars, the form is ASCII after URL-encoding
                     int got = await reader.ReadBlockAsync(body, ct);
                     var form = Form(new string(body, 0, got));
-                    string answer = arena.SignIn(form.GetValueOrDefault("name"), form.ContainsKey("new"), form.GetValueOrDefault("password"));
+                    string answer = form.TryGetValue("change", out string changed)
+                        ? arena.ChangePassword(form.GetValueOrDefault("name"), form.GetValueOrDefault("password"), changed, ArenaServer.AddressOf(client))
+                        : arena.SignIn(form.GetValueOrDefault("name"), form.ContainsKey("new"), form.GetValueOrDefault("password"), ArenaServer.AddressOf(client));
                     await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(answer), ct);
                     return;
                 }
@@ -194,7 +196,8 @@ exec "$HOME/Desktop/Arena 2014.command"
   .row button{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer}
   .row button:hover{border-color:#f0c45c} [hidden]{display:none!important}
   .row input{background:#3a3027;color:#f0e8da;border:1px solid #544638;border-radius:10px;padding:10px;font:inherit;width:90px;text-transform:uppercase}
-  #sign input{width:200px;text-transform:none}
+  #sign input,#change input{width:200px;text-transform:none}
+  #change{margin:28px 0 0;color:#a89c8c} #change summary{cursor:pointer}
   #lobby,#rating{color:#a89c8c;margin:0}
   #ladder{white-space:pre-wrap;font-size:14px;margin:8px 0 0}
   #deck{white-space:pre-wrap;background:#261f19;border-radius:14px;padding:14px 18px;columns:2;font-size:14px;margin:0}
@@ -208,6 +211,7 @@ exec "$HOME/Desktop/Arena 2014.command"
 <div class="row"><button id="lcreate">Create lobby</button><input id="lcode" placeholder="CODE" maxlength="5" aria-label="Lobby code"><button id="ljoin">Join</button><button id="lleave">Leave lobby</button></div>
 <h3>Rating</h3><p id="rating"></p><div id="ladder"></div>
 <h3 id="deckTitle"></h3><div id="deck"></div>
+<details id="change"><summary>Change password</summary><form id="changeForm" class="row"><input id="oldpass" type="password" placeholder="Password now" maxlength="100" autocomplete="current-password" aria-label="Password now"><input id="newpass" type="password" placeholder="New (8 or more)" maxlength="100" autocomplete="new-password" aria-label="New password"><button>Change</button></form><p id="changed" role="status"></p></details>
 </main><script>
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -234,6 +238,15 @@ async function sign(create) {
 }
 $('sign').onsubmit = e => { e.preventDefault(); sign(false); };
 $('signup').onclick = () => sign(true);
+// a new password: the credentials other devices have stop working
+$('changeForm').onsubmit = async e => {
+  e.preventDefault();
+  let text;
+  try { text = await (await fetch('/login', { method: 'POST', body: new URLSearchParams({ name, password: $('oldpass').value, change: $('newpass').value }) })).text(); }
+  catch (x) { text = 'error: the server did not answer'; }
+  if (text.startsWith('ok ')) { cred = text.slice(3); localStorage.setItem('cred', cred); $('oldpass').value = $('newpass').value = ''; }
+  $('changed').textContent = text.startsWith('ok ') ? 'Password changed. Sign in again on your other devices and in the launcher.' : text.replace(/^error: /, '');
+};
 // rating from games against other players in the open queue, and the best ten
 async function rating() {
   try {
@@ -268,7 +281,7 @@ function show(text, list) {
   $('deckTitle').textContent = lines.length ? 'Your deck  ' + total + '/30' : '';
   const open = picking || !!ready;
   const signIn = /^error: (sign in first|that player name)/.test(text);
-  $('sign').hidden = !signIn;
+  $('sign').hidden = !signIn; $('change').hidden = signIn || !cred;
   $('start').hidden = open || signIn; $('auto').hidden = !!ready || !open; $('retire').hidden = !open;
   let msg = '';
   if (signIn) {
