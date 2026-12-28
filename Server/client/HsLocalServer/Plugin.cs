@@ -144,8 +144,10 @@ public sealed class Plugin : BaseUnityPlugin
     // and never reads a reply, so its Reconnect button logged in and then waited for ever (2026-12-28). From that screen the
     // button closes the game and opens it again; the login then puts the player back in the unfinished match. (The client's
     // own HearthstoneApplication.Reset was tried: it keeps old rejoin state and hangs at "Resuming...".)
+    // Windows only: on a Mac the game is started by run_bepinex.sh, without which it would come back without this plugin.
     private static bool ReconnectPrefix()
     {
+        if (UnityEngine.Application.platform != UnityEngine.RuntimePlatform.WindowsPlayer) return true;
         if ((bool)AccessTools.Field(AccessTools.TypeByName("Network"), "s_running").GetValue(null)) return true;
         // The mod loader marks its process so that children start without it; the new game needs it.
         foreach (string mark in new[] { "DOORSTOP_DISABLE", "DOORSTOP_DISALBE", "DOORSTOP_INITIALIZED" })

@@ -44,14 +44,16 @@ of the original project's tests fail: they need its author's private recordings,
 
 - **Server restarts** (`Game/GameJournal.cs`): every move of a two-player game is written to `games/` in the state folder,
   and a restarted server plays the unfinished games back to where they were. The players see "You are currently offline":
-  Reconnect closes the game, opens it again and puts them back on the board. If neither is back within 120 seconds the
+  Reconnect closes the game, opens it again and puts them back on the board (Windows; on a Mac, quit the game and run the
+  Terminal line again within 120 seconds). Pressed before the server is up again, it ends at a "Closed" page: press PLAY in
+  the launcher. If neither is back within 120 seconds the
   game ends without a result.
 
 Planned for the public service, not built yet: TLS and hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft, 1124 web draft. The admin port 1121 stays on this PC.
-`--state <folder>` keeps accounts, runs and games in another folder (for a second or a test server); `--draft-port`,
-`--web-port`, `--shop-port` and `--admin-port` move those ports.
+`--state <folder>` keeps accounts, runs and games in another folder (for a second or a test server); `--lobby-port`,
+`--game-port`, `--draft-port`, `--web-port`, `--shop-port` and `--admin-port` move those ports.
 
 Building the launcher: `Launcher/package.sh` (Git Bash) makes `Arena2014-build/Arena2014.exe` with the server and the client
 plugin inside. Close the launcher, the server and the game first.
