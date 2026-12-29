@@ -902,10 +902,11 @@ internal sealed class MainForm : Form
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch (ExternalException) { } // (another program has it open)
         if (Invite.Parse(text)?.ToString() is not { } found || found == seenInvite) return;
         seenInvite = found;
-        if (online || switchToJoin && hosting) SetMode(false); // (online, the field for it is not on the page)
+        if (switchToJoin && (hosting || online)) SetMode(false);
         bool other = Invite.Parse(invite.Box.Text) is { } had && had.ToString() != found;
         invite.Box.Text = found;
-        if (!hosting) Say(other ? "Another invite was in the clipboard and has replaced the one here. Check that it is your friend's."
+        if (online) Say("A friend's invite is in the clipboard. To use it, press \"Join a friend\"."); // (it may be an old one: whoever plays online stays there)
+        else if (!hosting) Say(other ? "Another invite was in the clipboard and has replaced the one here. Check that it is your friend's."
             : "Your friend's invite is filled in from the clipboard.");
     }
 

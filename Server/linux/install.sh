@@ -2,8 +2,9 @@
 # Installs the Arena 2014 server on this Linux machine (x64, systemd), or updates it. It starts with the machine, starts again
 # when it stops, and its accounts, key, runs and ratings are backed up every day.
 # usage: sudo bash install.sh ADDRESS [more options for `HsServer serve`]      ADDRESS = this machine's public IP address
+# Keep other people's logins off this machine: any of them can use arena2014-admin.
 # Afterwards: arena2014-admin account list | account ban NAME | account unban NAME | account password NAME
-#             arena2014-restore [BACKUP FILE]       lists the backups, or puts one back
+#             sudo arena2014-restore [BACKUP FILE]       lists the backups, or puts one back
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 [ $# -ge 1 ] || { echo "usage: sudo bash install.sh ADDRESS"; exit 1; }

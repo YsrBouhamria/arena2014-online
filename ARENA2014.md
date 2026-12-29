@@ -79,18 +79,31 @@ of the original project's tests fail: they need its author's private recordings,
   the launcher. If neither is back within 120 seconds the
   game ends without a result. The launcher starts a server that stopped by itself again.
 
-**The server on Linux** (x64, tried on Ubuntu 24.04 under WSL only, not on a rented machine): the Windows build runs as it is, with the
-.NET 9 runtime. A folder with `Server/run/` (`HsServer.dll`, `HsServer.Protocol.dll`, `HsServer.Rules.dll`, `HsServer.deps.json`,
-`HsServer.runtimeconfig.json`), `Server/data/` with the exported card data, an empty `Server/src/` (it marks the root), and a folder with
-three libraries of your game: `Google.Protobuf.dll`, `blizzard.bgssdk.dll`, `blizzard.bgsclient.dll`. Then, as a user of its own:
+**A server for everyone, and "Play online"**: the server also runs on Linux (x64, .NET 9), on a machine that is always on. Tried on
+Ubuntu 24.04 inside Windows (WSL) only, not on a rented machine, and not with many players at once. One match takes about 610 MB of
+memory at most on two cores.
 
-```bash
-HS_MANAGED=/path/to/those/three dotnet Server/run/HsServer.dll serve --rules sabber --engine --no-recording --host ADDRESS --state /path/to/state
-```
+1. `Server/linux/package.sh` makes `Arena2014-build/own-server/arena-server-linux.tar.gz`. It holds your game's card data and three of its libraries,
+   which are Blizzard's: for your own machine, never to pass on.
+2. On the machine: `tar -xzf arena-server-linux.tar.gz && sudo bash arena-server/install.sh ADDRESS`, with its public IP address.
+   It gets .NET from Microsoft, starts the server (also after a reboot or a crash; matches go on, as above) and prints its invite. The same
+   line again updates it. TCP 1125 must be open in the provider's firewall, if it has one.
+3. Put the invite into `Launcher/online.txt` (not in git) and run `Launcher/package.sh`. That program has a third button, **Play online**;
+   without the file there is none. A host name of yours in place of the number lets the machine move later without a new program.
+   To try a server first, start the launcher with `ARENA2014_ONLINE=<invite>`.
 
-About 610 MB of memory at most in one match on two cores. The card data and the three libraries are Blizzard's: copy them from your own
-game, they are not in this repository. Not there yet: a service that starts it with the machine, an invite without the launcher
-(the draft port's `door` command gives its port and key), bans, backups, and a try with many players at once.
+The machine is for this alone: **anyone who can log in to it, also without `sudo`, can use the admin commands** (they go to a port on
+the machine itself that asks for no password; it is closed to the outside).
+
+On the machine: `arena2014-admin account list`, `account ban NAME`, `account unban NAME`, `account password NAME` and the rest of
+[ADMIN.md](Server/ADMIN.md). A ban is by name: someone may come back under another one (five new accounts an hour for one address), so
+block a stubborn one's address in the firewall. `sudo arena2014-restore` lists the backups and puts one back. They are made every day, the last 14
+stay, on the same machine: copy one elsewhere now and then. **The server's key is in them. Without it every "Play online" program and
+every invite is worth nothing**, and whoever has it can pose as your server.
+The server's log: `journalctl -u arena2014`.
+
+A whole match against any running server, by its invite (two accounts named `test-...` stay there, nothing is rated):
+`ARENA2014_TEST_INVITE=<invite> dotnet test Server/tests/HsServer.Tests --filter "FullyQualifiedName~server_of_an_invite"`
 
 The tag `1v1-v1` is the version before lobbies.
 

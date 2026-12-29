@@ -214,6 +214,34 @@ public class ServerProcessTests(ITestOutputHelper output)
         Assert.DoesNotContain("\"__", script);
     }
 
+    /// <summary>ARENA2014_TEST_INVITE=arena2014://...: two new players on that running server (a rented machine, say), both through
+    /// its encrypted port, in a lobby of their own (nobody else is matched with them, nothing is rated). Their accounts, named
+    /// test-..., stay there. Without it this does nothing.</summary>
+    [Fact]
+    public async Task Two_players_play_a_whole_match_on_the_server_of_an_invite()
+    {
+        if (Environment.GetEnvironmentVariable("ARENA2014_TEST_INVITE") is not { Length: > 0 } text) return;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(100));
+        CancellationToken ct = cts.Token;
+        var at = new Server { LobbyPort = FreePort(), GamePort = FreePort(), DraftPort = FreePort() };
+        using Tunnel tunnel = await Tunnel.OpenAsync(Invite.Parse(text)!, (at.LobbyPort, "lobby"), (at.GamePort, "game"), (at.DraftPort, "draft"));
+        output.WriteLine(await at.AskAsync("-", "version", tunnel.Address));
+        string id = Guid.NewGuid().ToString("N")[..8], one = await at.SignUpAsync($"test-{id}-1", tunnel.Address), two = await at.SignUpAsync($"test-{id}-2", tunnel.Address);
+        foreach (string who in new[] { one, two }) Assert.Contains("deck ready", await at.AskAsync(who, "auto", tunnel.Address));
+        string code = (await at.AskAsync(one, "lobby create", tunnel.Address)).Split(' ', ':')[1];
+        Assert.Contains(" and ", await at.AskAsync(two, "lobby join " + code, tunnel.Address));
+        using LobbyClient a = await LobbyClient.LogOnAsync(at.LobbyPort, one, ct, tunnel.Address), b = await LobbyClient.LogOnAsync(at.LobbyPort, two, ct, tunnel.Address);
+        await a.QueueAsync(ct);
+        await b.QueueAsync(ct);
+        Ticket first = await a.MatchedAsync(ct) with { Port = at.GamePort }, second = await b.MatchedAsync(ct) with { Port = at.GamePort }; // (its own game port is another one)
+        Assert.Equal(tunnel.Address, first.Host);
+        int seat = first.Handle < second.Handle ? 1 : 2;
+        bool[] won = await Task.WhenAll(PlayAsync(first, seat, ct), PlayAsync(second, 3 - seat, ct));
+        Assert.NotEqual(won[0], won[1]);
+        while (!(await at.AskAsync(won[0] ? one : two, "status", tunnel.Address)).Contains("record 1-0")) await Task.Delay(100, ct);
+        Assert.Contains("no rated games", await at.AskAsync(one, "rating", tunnel.Address));
+    }
+
     /// <summary>What the matchmaker tells a client about its game.</summary>
     private sealed record Ticket(string Host, int Port, int Handle, int ClientHandle, string Password);
 

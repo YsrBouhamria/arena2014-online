@@ -233,6 +233,15 @@ on two cores with only three of the game's libraries there. Found and fixed: the
 readable by every user of the machine; they are now written for the server's own user only (`StateFiles.WriteAtomic`; no
 difference on Windows). Not done: a rented machine, ARM, several matches at once.
 
+Version 2.0.9, "Play online" (2026-12-29): the launcher joins the server whose invite was in `Launcher/online.txt` when it was built, and is
+otherwise as before. Tested against `Server/linux/install.sh` on Ubuntu 24.04 under WSL, on this PC's own address: a whole match by two test
+players from Windows through the encrypted port; the server killed (back in seconds, sign-ins valid); a ban (signed out, right password
+refused) and its end; a backup, all data deleted, restored (same key, same runs, old sign-in valid); an ordinary user of the machine kept out of
+the files of the data and backups, but not of the admin commands (the admin port on 127.0.0.1 asks for no password: documented, not fixed);
+card pictures fetched and kept inside the locked-down service; the installer run again; the system restarted. Seen in the launcher: the first page in each way, with and without the button.
+Found there and fixed: an old invite in the clipboard moved an online player to "Join a friend" at each start.
+Not done: "Go online" and "Ladder" pressed, a ban of someone connected at that moment, another Linux than Ubuntu 24.04, a rented machine, more than two players at once, bans by address.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

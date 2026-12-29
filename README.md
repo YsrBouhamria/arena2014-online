@@ -13,7 +13,7 @@ two-player matches and the Windows launcher are this fork's; the server and its 
 > No game files or card data are included: they are copied from **your own** Hearthstone install. The cards in the pictures on this page are Blizzard's.
 > Mods are against Blizzard's terms of service. This one goes into a separate copy of the game; your real install is not changed.
 
-**On this page:** [What you need](#what-you-need) · [Host a game](#host-a-game) · [Join a friend](#join-a-friend) ·
+**On this page:** [What you need](#what-you-need) · [Host a game](#host-a-game) · [Play online](#play-online) · [Join a friend](#join-a-friend) ·
 [Draft and play](#draft-and-play) · [On a Mac](#on-a-mac) · [How to...](#how-to) · [When something goes wrong](#when-something-goes-wrong) ·
 [How it works](#how-it-works) · [What has been tested](#what-has-been-tested) · [Build it yourself](#build-it-yourself) ·
 [The original server](#the-original-server-without-the-arena) · [Licence](#licence)
@@ -49,6 +49,12 @@ passed on as that one file. It is not signed, so Windows SmartScreen may warn at
 6. If the page says *Windows is keeping your friend out*, press **Let friends in** and confirm.
 
 Keep the launcher open while you play: the server ends with it.
+
+## Play online
+
+A copy of the launcher that was built for a public server has a third button, **Play online**: type a name and a password, press **Go online**,
+draft and press **PLAY**. You get the player closest to your rating. There is no such server yet, so today's copies do not have the button.
+How to run one: [ARENA2014.md](ARENA2014.md).
 
 ## Join a friend
 
@@ -95,8 +101,9 @@ A Mac player joins from the Terminal and drafts in the browser. This has not bee
 | **Help a friend who forgot theirs** | The host: Menu, *New password for a friend*. The friend types it once and can change it |
 | **Play after a Hearthstone patch** | Both: update in Battle.net, then Menu, *Update the game copy* |
 | **Join a lobby with only its code** | *I have a code*, on the same server |
+| **See who is best** | Menu, *Ladder* |
 | **Host differently, or join someone else** | Menu, *Host or join another game* |
-| **Give cards, look at accounts, read a run** | The commands in [Server/ADMIN.md](Server/ADMIN.md) |
+| **Give cards, look at accounts, ban a player** | The commands in [Server/ADMIN.md](Server/ADMIN.md) |
 | **Remove everything** | Delete `%LOCALAPPDATA%\Arena2014` (game copy, accounts, decks) and the *Arena 2014* rule in Windows Firewall |
 
 ## When something goes wrong
@@ -143,7 +150,8 @@ Lobbies, ratings, timers, restarts, ports and every option in detail: [ARENA2014
 | Accounts, lobbies, drafts, the encrypted port, and a whole match between two test players over it | Automatic tests, on one PC |
 | The launcher's pages | Clicked through on one PC with Windows 11 |
 | A match in Hearthstone itself | With earlier versions, not since 2.0.4 |
-| The server on Linux, with a whole match between two test players | Automatic tests, on Ubuntu 24.04 inside Windows ([how](ARENA2014.md)) |
+| The server on Linux: installing, updating, a crash, a ban, a backup put back, and a whole match with two test players from Windows | On Ubuntu 24.04 inside Windows ([how](ARENA2014.md)) |
+| "Play online" in the launcher | The page looked at; the button not pressed yet |
 | Two PCs, hosting over the internet, a rented server, a real Mac | **Not yet** |
 
 What is open, and what only a person can test: [AUDIT.md](AUDIT.md).
