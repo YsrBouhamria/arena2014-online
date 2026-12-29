@@ -28,11 +28,39 @@ public class FirewallTests
         Assert.False(In(new Rule(null!, true, Private, 256, null!)));        // a store app's rule says nothing about us
     }
 
+    // Asked of PowerShell itself: the script has no syntax error, and the path arrives whole whatever quotes are in it.
     [Fact]
-    public void The_change_quotes_the_path()
+    public void The_change_cannot_be_broken_by_the_path()
     {
-        string script = Script(@"C:\Users\O'Neil; calc\HsServer.exe", 1125, Private);
-        Assert.Equal(2, script.Split(@"'C:\Users\O''Neil; calc\HsServer.exe'").Length - 1);
-        Assert.Contains("-LocalPort 1125 -Profile Private", script);
+        string path = "C:\\Users\\O\u2019Brien 'x'; calc \u201Cy\u201D $(calc)\\HsServer.exe", script = Script(path, 1125, Private);
+        Assert.Contains("-Program $exe -Protocol TCP -LocalPort 1125 -Profile Private", script);
+        Assert.DoesNotContain("Brien", script);
+        string check = "$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(script)) + "')); $e = $null; "
+            + "[void][System.Management.Automation.Language.Parser]::ParseInput($s, [ref]$null, [ref]$e); "
+            + "Invoke-Expression $s.Substring($s.IndexOf('$exe ='), $s.IndexOf('; Get-Net') - $s.IndexOf('$exe =')); " // (only the line that sets the path)
+            + "[Console]::Out.Write(\"$($e.Count) \" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($exe)))";
+        var info = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(check)))
+            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        using var p = System.Diagnostics.Process.Start(info)!;
+        string[] said = p.StandardOutput.ReadToEnd().Trim().Split(' ');
+        Assert.Equal("0", said[0]);
+        Assert.Equal(path, System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(said[1])));
+    }
+
+    // The server is put in a job by the launcher: when the launcher's handle goes (it ended, however), so does the server.
+    [Fact]
+    public void What_is_in_the_job_ends_with_it()
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true };
+        using var p = System.Diagnostics.Process.Start(info)!;
+        try
+        {
+            IntPtr job = Job.Create();
+            Assert.True(Job.Add(job, p));
+            Assert.False(p.WaitForExit(300));
+            Job.Close(job);
+            Assert.True(p.WaitForExit(5000));
+        }
+        finally { if (!p.HasExited) p.Kill(); }
     }
 }

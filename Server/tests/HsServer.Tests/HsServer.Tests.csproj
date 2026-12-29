@@ -19,6 +19,7 @@
     <Compile Include="..\..\..\Launcher\Tunnel.cs" Link="Tunnel.cs" />
     <Compile Include="..\..\..\Launcher\Firewall.cs" Link="Firewall.cs" />
     <Compile Include="..\..\..\Launcher\GameCopy.cs" Link="GameCopy.cs" />
+    <Compile Include="..\..\..\Launcher\Job.cs" Link="Job.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

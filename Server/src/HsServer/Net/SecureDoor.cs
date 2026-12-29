@@ -68,12 +68,12 @@ internal sealed class SecureDoor
         {
             while (true)
             {
-                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                TcpClient client = await listener.NextAsync(ct);
                 _ = Task.Run(() => ServeAsync(client, ct), ct);
             }
         }
         catch (OperationCanceledException) { }
-        finally { listener.Stop(); }
+        finally { Listening = false; listener.Stop(); }
     }
 
     private async Task ServeAsync(TcpClient client, CancellationToken ct)
@@ -136,6 +136,19 @@ internal sealed class SecureDoor
 
 internal static class LimitedLines
 {
+    /// <summary>The next connection. A socket error on one of them (a caller that reset before it was taken, no buffers left)
+    /// is not the end of the listener: it used to be, for good, with the server still up.</summary>
+    public static async Task<TcpClient> NextAsync(this TcpListener listener, CancellationToken ct)
+    {
+        while (true)
+            try { return await listener.AcceptTcpClientAsync(ct); }
+            catch (SocketException e)
+            {
+                Log.Warn("net", $"accepting on {listener.LocalEndpoint} failed, going on: {e.Message}");
+                await Task.Delay(200, ct); // (not in a spin, if it lasts)
+            }
+    }
+
     /// <summary>One line, or null at the end; a longer one than <paramref name="most"/> ends the connection (whoever sends it
     /// has not signed in yet, and would otherwise fill the memory).</summary>
     public static async Task<string> ReadLineAsync(this StreamReader reader, int most, CancellationToken ct)

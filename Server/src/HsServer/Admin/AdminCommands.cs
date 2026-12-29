@@ -252,7 +252,7 @@ internal sealed class AdminCommands(ServerData data)
             case "password" when Arg(1) != null:
                 return store.Logins.Reset(Arg(1)) is string password
                     ? new Result(true, $"{Arg(1)}'s new password: {password}\n(where they were signed in they sign in again; they can change it in the launcher)")
-                    : Error($"{Arg(1)} has no password on this server");
+                    : Error($"no account named {Arg(1)} on this server");
             default:
                 return Error("unknown or incomplete account command\n\n" + AccountHelp);
         }

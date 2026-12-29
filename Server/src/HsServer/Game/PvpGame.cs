@@ -141,10 +141,29 @@ internal sealed class PvpGame(EngineSetup setup)
         }
     }
 
+    // Local addition: asking for the whole game again and moves the rules refuse each write a line to the journal or the log, so
+    // a client that sends them in a loop would fill the disk. A real game has a handful; at MostWasted the player concedes, and
+    // what they send after that is dropped unseen.
+    internal const int MostWasted = 200;
+    private readonly int[] wasted = new int[2];
+
+    private bool Wasted(int seat, string id)
+    {
+        if (++wasted[seat - 1] < MostWasted) return false;
+        if (wasted[seat - 1] == MostWasted)
+        {
+            Log.Warn(id, $"player {seat} floods the game: conceded");
+            if (game.Started && !game.Over) Do(new("concede", seat));
+        }
+        return true;
+    }
+
     private void Handle(int seat, int type, byte[] body, string id)
     {
+        if (wasted[seat - 1] >= MostWasted) return;
         if (type == GetGameState)
         {
+            if (Wasted(seat, id)) return;
             ready[seat - 1] = true;
             if (game.Started) Do(new("resume", seat));
             else if (ready[0] && ready[1]) Start(id);
@@ -154,7 +173,7 @@ internal sealed class PvpGame(EngineSetup setup)
         else if (type == ChooseEntities)
         {
             var choice = PegasusPackets.Deserialize<PegasusGame.ChooseEntities>(body);
-            if (!Do(new("choose", seat, choice.Id, Entities: choice.Entities))) Log.Warn(id, $"player {seat}: entity choice {choice.Id} matches no open choice");
+            if (!Do(new("choose", seat, choice.Id, Entities: choice.Entities)) && !Wasted(seat, id)) Log.Warn(id, $"player {seat}: entity choice {choice.Id} matches no open choice");
         }
         else if (type == ChooseOption)
         {
@@ -162,6 +181,7 @@ internal sealed class PvpGame(EngineSetup setup)
             var before = game.Clock;
             if (!Do(new("option", seat, choice.Id, choice.Index, choice.Target, choice.Position, choice.SubOption)))
             {
+                if (Wasted(seat, id)) return;
                 Log.Warn(id, $"player {seat}: option rejected: id {choice.Id} index {choice.Index} target {choice.Target}");
                 Do(new("resend", seat));
             }
@@ -177,6 +197,7 @@ internal sealed class PvpGame(EngineSetup setup)
         }
         else if (type == Concede)
         {
+            if (game.Over) { Wasted(seat, id); return; } // (no journal or log line for each one sent after the end)
             Log.Info(id, $"player {seat} conceded");
             Do(new("concede", seat));
         }

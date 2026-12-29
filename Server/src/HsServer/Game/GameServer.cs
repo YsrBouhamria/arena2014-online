@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using HsServer.Net;
 using HsServer.Protocol;
 
 namespace HsServer.Game;
@@ -40,7 +41,8 @@ internal sealed class GameAllocations
         var a = new GameAllocation
         {
             GameHandle = Interlocked.Increment(ref nextHandle), ClientHandle = Random.Shared.Next(100000, 999999),
-            Password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4)),
+            // (local addition: 16 bytes. With 4, anyone who reaches the game port could guess a seat: nothing counts the tries)
+            Password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
             Scenario = scenario, Match = match, Engine = engine,
         };
         byHandle[a.GameHandle] = a;
@@ -56,6 +58,14 @@ internal sealed class GameAllocations
 
     public GameAllocation Claim(int handle, string password) =>
         byHandle.TryGetValue(handle, out var a) && a.Password == password ? a : null;
+
+    /// <summary>Local addition: the player's earlier games against the computer that no client ever came for. One who queues
+    /// in a loop would otherwise leave one behind each time, for as long as the server runs.</summary>
+    public void DropUnclaimed(string player)
+    {
+        if (player == null) return;
+        foreach (GameAllocation a in byHandle.Values.Where(a => a.Player == player && a.Pvp == null && a.Game == null)) Remove(a);
+    }
 
     /// <summary>A game that ended (or was abandoned) can't be joined again.</summary>
     public void Remove(GameAllocation a) => byHandle.TryRemove(new KeyValuePair<int, GameAllocation>(a.GameHandle, a));
@@ -80,7 +90,7 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
         {
             while (!ct.IsCancellationRequested)
             {
-                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                TcpClient client = await listener.NextAsync(ct);
                 client.NoDelay = true;
                 _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), ct); }, ct);
             }
@@ -102,10 +112,15 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
                 patience.CancelAfter(TimeSpan.FromSeconds(15)); // (nobody knows yet who this is: no waiting for ever, no large frame)
                 (type, body) = await connection.ReadAsync(patience.Token, most: 64 * 1024);
             }
-            if (type != PegasusPackets.IdOf<PegasusGame.Handshake>()) throw new InvalidDataException($"expected Handshake, got {type}");
-            var handshake = PegasusPackets.Deserialize<PegasusGame.Handshake>(body);
-            GameAllocation allocation = allocations.Claim(handshake.GameHandle, handshake.Password);
-            if (allocation == null) throw new InvalidDataException($"unknown game {handshake.GameHandle} or wrong password");
+            // (local addition: whoever gets no seat gets one log line, not a stack trace: anyone can knock here)
+            GameAllocation allocation = null;
+            try
+            {
+                if (type == PegasusPackets.IdOf<PegasusGame.Handshake>() && PegasusPackets.Deserialize<PegasusGame.Handshake>(body) is { } handshake)
+                    allocation = allocations.Claim(handshake.GameHandle, handshake.Password);
+            }
+            catch (Exception) { }
+            if (allocation == null) { Log.Info(id, "no game for this connection: not a handshake, or an unknown game or password"); return; }
             if (allocation.Pvp != null)
             {
                 Log.Info(id, $"handshake ok: game {allocation.GameHandle}, two-player game, seat {allocation.Seat}");
@@ -129,7 +144,7 @@ internal sealed class GameServer(GameAllocations allocations, GameOptions option
                 await new ReplayGame(connection, allocation.Match, options, id).RunAsync(ct);
             }
         }
-        catch (Exception e) when (e is IOException or EndOfStreamException or OperationCanceledException)
+        catch (Exception e) when (e is IOException or EndOfStreamException or OperationCanceledException or InvalidDataException)
         {
             Log.Info(id, "game connection ended: " + e.Message);
         }

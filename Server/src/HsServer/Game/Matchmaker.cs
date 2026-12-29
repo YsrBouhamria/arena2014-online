@@ -132,6 +132,7 @@ internal sealed class Matchmaker(
     // One player's game against the engine (or a replay): allocate it and tell the client where to connect.
     private async Task StartAsync(LobbySession session, RequestId requestId, QueueRequest queued, EngineSetup engine, RecordedMatch match)
     {
+        allocations.DropUnclaimed(session.Player?.Name);
         GameAllocation game = allocations.Allocate(queued.Scenario, match, engine);
         game.Player = session.Player?.Name;
         game.GameType = queued.GameType;

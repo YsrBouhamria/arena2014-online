@@ -58,6 +58,13 @@ internal static class Program
     /// <summary>How many players are logged in right now (set by Serve): with two or more, Arena players are matched too.</summary>
     internal static Func<int> OnlinePlayers = () => 0;
 
+    /// <summary>Where the encrypted port listens for a host address: on that address when it is one of this PC's own (the home
+    /// network, a private one such as Tailscale), so not on every other network the PC is on as well. A public address belongs
+    /// to the router, which passes the port on to some address of this PC: every one then.</summary>
+    internal static System.Net.IPAddress DoorFor(System.Net.IPAddress host) =>
+        System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses).Any(a => a.Address.Equals(host)) ? host : System.Net.IPAddress.Any;
+
     internal static int Serve(string[] args)
     {
         if (Option(args, "--host") is string publicHost && System.Net.IPAddress.TryParse(publicHost, out _))
@@ -67,7 +74,7 @@ internal static class Program
                 Log.Info("server", "two-player Arena matching is on, for clients on this PC only (host 127.0.0.1)");
             else
             {
-                DoorAddress = System.Net.IPAddress.Any;
+                DoorAddress = DoorFor(System.Net.IPAddress.Parse(publicHost));
                 Log.Warn("server", $"OPEN TO THE NETWORK as {publicHost}, through the encrypted port only: players sign in with a name and password.");
             }
         }

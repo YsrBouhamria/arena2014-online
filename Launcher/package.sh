@@ -33,7 +33,7 @@ with zipfile.ZipFile("Launcher/server.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for f in ("Directory.Build.props", "Version.props", "HsServer.sln", "ADMIN.md"):
         z.write("Server/" + f, "Server/" + f)
     z.write("LICENSE", "Server/LICENSE")
-    for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "GameCopy.cs", "Arena2014.csproj", "Arena2014.ico"):
+    for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "GameCopy.cs", "Job.cs", "Arena2014.csproj", "Arena2014.ico"):
         z.write("Launcher/" + f, "Launcher/" + f)
 # nothing of the game may be in what gets sent around: its card data, its own program files
 for name in ("Launcher/server.zip", "Launcher/payload.zip"):

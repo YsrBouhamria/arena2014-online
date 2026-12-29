@@ -47,6 +47,8 @@ What it adds:
   one at every connect (`renew`), so playing keeps a player signed in; a stolen one lasts as long, until the password changes.
   A server for this PC only (`--host 127.0.0.1`) still takes bare names, unless `--login` or `--door` is given, as the launcher does.
   The launcher keeps the credential, not the password, encrypted for the Windows user (DPAPI), one per server.
+  An account from before passwords gets its first one only in the host's own launcher, or from "New password for a friend":
+  from another PC or the web page its name is "taken".
 
 Tests: `dotnet test Server/tests/HsServer.Tests --filter "ArenaLobbyTests|LoginTests|FirewallTests|GameCopyTests|PvpTimerTests|GameJournalTests|ServerProcessTests"`
 covers lobbies, the waiting queue, two bot clients playing a whole two-player game over the network (no game client
@@ -75,7 +77,11 @@ of the original project's tests fail: they need its author's private recordings,
 Planned for the public service, not built yet: hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1125 is the only one to forward (TCP). On this PC only: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft,
-1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network, `--door` on this PC only.
+1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network (on that address when it is one of this PC's own,
+on every address for a public one that the router passes on), `--door` on this PC only.
+The server started by the launcher ends with it, however the launcher ends. Its log (`Server/logs`) starts over at 25 MB and keeps one older file.
+What a stranger on 1125 gets before signing in: 10 s for the first line, 15 s for a lobby, game or shop handshake, 30 s for
+the lobby logon, at most 40 connections from one address, and a log line at most.
 `--state <folder>` keeps accounts, runs and games in another folder (for a second or a test server); `--lobby-port`,
 `--game-port`, `--door-port`, `--draft-port`, `--web-port`, `--shop-port` and `--admin-port` move those ports.
 

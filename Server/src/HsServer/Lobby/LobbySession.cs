@@ -71,10 +71,15 @@ internal sealed class LobbySession
         }
     }
 
+    public TimeSpan LogonTime = TimeSpan.FromSeconds(30);
+
     public async Task RunAsync(CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         using var message = new MemoryStream();
+        // Local addition: until the logon nobody knows who this is. 30 s for it, a few small messages, then the connection goes.
+        using var patience = new Timer(_ => { if (!authenticated) socket.Abort(); }, null, LogonTime, Timeout.InfiniteTimeSpan);
+        int early = 0;
         try
         {
             while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -82,8 +87,9 @@ internal sealed class LobbySession
                 WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, ct);
                 if (result.MessageType == WebSocketMessageType.Close) break;
                 message.Write(buffer, 0, result.Count);
-                if (message.Length > BgsFrame.MaxBodyBytes) throw new InvalidDataException("oversized WebSocket message");
+                if (message.Length > (authenticated ? BgsFrame.MaxBodyBytes : buffer.Length)) throw new InvalidDataException("oversized WebSocket message");
                 if (!result.EndOfMessage) continue;
+                if (!authenticated && ++early > 20) throw new InvalidDataException("no logon");
                 BgsFrame frame = BgsFrame.Parse(message.ToArray());
                 message.SetLength(0);
                 try { await HandleAsync(frame, ct); }

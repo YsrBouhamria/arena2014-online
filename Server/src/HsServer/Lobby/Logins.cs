@@ -72,16 +72,17 @@ internal sealed class Logins(AccountStore accounts)
     private static byte[] HashOf(string password, byte[] salt) =>
         Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32);
 
-    /// <summary>Set the password of a name that has none yet (a new account, or one made before passwords existed).
-    /// Returns what is wrong, or null.</summary>
-    public string Register(string name, string password, System.Net.IPAddress from = null)
+    /// <summary>Set the password of a name that has none yet: a new account, or (<paramref name="here"/>: asked on this PC's
+    /// draft port, so by whoever runs the server) one made before passwords existed. From anywhere else such an old account
+    /// would go to whoever asks first. Returns what is wrong, or null.</summary>
+    public string Register(string name, string password, System.Net.IPAddress from = null, bool here = false)
     {
         name = (name ?? "").Trim();
         if (!NameAllowed(name)) return "that name can't be used (letters, digits, - and _, up to 24)";
         if (Unfit(password) is string unfit) return unfit;
         lock (failures)
         {
-            if (Load(name) != null) return "that name is taken";
+            if (Load(name) != null || !here && accounts.Exists(name)) return "that name is taken"; // (Exists first: Get makes the folder)
             if (TooMany(registered, from, AccountsPerHour, TimeSpan.FromHours(1))) return "too many new accounts from your address: try again in an hour";
             accounts.Get(name);
             Store(name, password);
@@ -121,7 +122,7 @@ internal sealed class Logins(AccountStore accounts)
     {
         lock (failures)
         {
-            if (!NameAllowed(name) || Load(name) == null) return null;
+            if (!NameAllowed(name) || !accounts.Exists(name)) return null;
             string password = RandomNumberGenerator.GetString("abcdefghijkmnpqrstuvwxyz23456789", 12);
             Store(name, password);
             failures.Remove(name);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using HsServer.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -27,7 +28,7 @@ internal sealed class AdminServer(AdminCommands commands, int port)
         {
             while (!ct.IsCancellationRequested)
             {
-                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                TcpClient client = await listener.NextAsync(ct);
                 _ = Task.Run(() => ServeAsync(client, ct), ct);
             }
         }

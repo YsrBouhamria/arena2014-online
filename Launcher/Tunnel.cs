@@ -71,8 +71,10 @@ internal sealed class Tunnel : IDisposable
 
     private async Task ListenAsync(TcpListener listener, string service)
     {
-        try { while (true) _ = CarryAsync(await listener.AcceptTcpClientAsync(stop.Token), service); }
-        catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException) { }
+        while (!stop.IsCancellationRequested)
+            try { _ = CarryAsync(await listener.AcceptTcpClientAsync(stop.Token), service); }
+            catch (SocketException) { await Task.Delay(200); } // (one caller that failed is not the end of listening)
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
     }
 
     private async Task CarryAsync(TcpClient near, string service)

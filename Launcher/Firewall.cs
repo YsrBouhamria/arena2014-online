@@ -86,8 +86,9 @@ internal static class Firewall
     /// <summary>The change: the program's own "block" rules that cover this kind of network go (without an allow it stays closed elsewhere), and its one port is let in there.</summary>
     internal static string Script(string program, int port, int network)
     {
-        string exe = "'" + program.Replace("'", "''") + "'", on = network switch { Domain => "Domain", Private => "Private", _ => "Public" };
-        return $"$ErrorActionPreference = 'Stop'; Get-NetFirewallApplicationFilter -Program {exe} -ErrorAction SilentlyContinue | Get-NetFirewallRule | "
+        // the path travels as base64: no quote in it (PowerShell also ends a string at the curly ones, as in O’Brien) can end up as code
+        string exe = "$exe", on = network switch { Domain => "Domain", Private => "Private", _ => "Public" };
+        return $"$ErrorActionPreference = 'Stop'; $exe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(program))}')); Get-NetFirewallApplicationFilter -Program {exe} -ErrorAction SilentlyContinue | Get-NetFirewallRule | "
             + $"Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Profile -match 'Any|{on}' }} | Remove-NetFirewallRule; "
             + $"New-NetFirewallRule -DisplayName 'Arena 2014' -Direction Inbound -Action Allow -Program {exe} -Protocol TCP -LocalPort {port} -Profile {on} | Out-Null";
     }

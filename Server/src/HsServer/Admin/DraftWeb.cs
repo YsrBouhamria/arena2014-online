@@ -33,7 +33,7 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
         {
             while (!ct.IsCancellationRequested)
             {
-                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                TcpClient client = await listener.NextAsync(ct);
                 _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), ArenaServer.AddressOf(client), ct); }, ct);
             }
         }
@@ -53,7 +53,13 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
             if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim().Split(':')[0];
         string[] target = (request.Split(' ').ElementAtOrDefault(1) ?? "").Split('?', 2);
         string lobby = target.Length > 1 ? target[1] : "";
-        if (target[0] == "/files") await SendAsync(stream, "200 OK", "application/zip", Packed.Value, ct);
+        if (target[0] == "/files")
+        {
+            // (18 MB for anyone who reaches the port: two at a time, the rest is told at once to come back)
+            if (!Sending.Wait(0)) { await SendAsync(stream, "503 Service Unavailable", "text/plain", "busy: try again in a minute"u8.ToArray(), ct); return; }
+            try { await SendAsync(stream, "200 OK", "application/zip", Packed(), ct); }
+            finally { Sending.Release(); }
+        }
         // the host name and the code go into a shell script: only an address or a plain host name, and a lobby code
         else if (target[0] == "/mac" && Regex.IsMatch(host, @"\A[A-Za-z0-9.\-]{1,100}\z") && Regex.IsMatch(lobby, @"\A[A-Z0-9]{0,5}\z"))
         {
@@ -74,13 +80,15 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
             {
                 using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
                 string[] request = (await reader.ReadLineAsync(4000, ct) ?? "").Split(' ');
-                string bearer = null;
+                string bearer = null, origin = null, host = null;
                 int length = 0, headers = 0;
                 for (string line; !string.IsNullOrEmpty(line = await reader.ReadLineAsync(8000, ct));)
                 {
                     if (++headers > 100) throw new InvalidDataException("too many headers");
                     if (line.StartsWith("Authorization: Bearer ", StringComparison.OrdinalIgnoreCase)) bearer = line[22..].Trim();
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out length);
+                    if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase)) origin = line[7..].Trim();
+                    if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = line[5..].Trim();
                 }
                 static Dictionary<string, string> Form(string text) => text.Split('&', StringSplitOptions.RemoveEmptyEntries)
                     .Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
@@ -90,6 +98,9 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                 // POST /login, body name=..&password=..[&new=1 | &change=NEW PASSWORD]: "ok CREDENTIAL" or "error: ..." (the password never goes in a URL)
                 if (request[0] == "POST" && target[0] == "/login" && length is > 0 and <= 2000)
                 {
+                    // a browser says which page posts: only this page may (another site open in the player's browser could
+                    // otherwise try passwords or make accounts from here). curl (the Mac's Terminal) sends no Origin.
+                    if (origin != null && origin != "http://" + host) { await SendAsync(stream, "403 Forbidden", "text/plain", "error: not from this page"u8.ToArray(), ct); return; }
                     char[] body = new char[length]; // ponytail: counts chars, the form is ASCII after URL-encoding
                     int got = await reader.ReadBlockAsync(body, ct);
                     var form = Form(new string(body, 0, got));
@@ -134,7 +145,11 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 
     // The plugin and the unstripped Mono libraries, taken from the modded game copy on this PC (the launcher put them there).
     // (made once: anyone who reaches the encrypted port may ask for it, and it is 18 MB)
-    private static readonly Lazy<byte[]> Packed = new(ClientFiles, LazyThreadSafetyMode.PublicationOnly);
+    // (under a lock: the first requests after a start would each build their own. Not a Lazy: that keeps a failure for good)
+    private static readonly SemaphoreSlim Sending = new(2);
+    private static readonly object PackGate = new();
+    private static byte[] packed;
+    private static byte[] Packed() { lock (PackGate) return packed ??= ClientFiles(); }
 
     private static byte[] ClientFiles()
     {

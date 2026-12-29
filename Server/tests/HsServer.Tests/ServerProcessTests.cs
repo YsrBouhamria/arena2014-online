@@ -59,7 +59,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             // another server's key: refused before anything is sent
             var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(invite with { Key = new string('A', 43) }, ports));
             Assert.Contains("not the one that made this invite", wrong.Message);
-            await RefusalsAsync(invite, ct);
+            await RefusalsAsync(invite, ann, ct);
             if (Network != null)
                 foreach (var (port, _) in ports) // only the encrypted port is there for others
                     await Assert.ThrowsAnyAsync<SocketException>(async () => { using var tcp = new TcpClient(); await tcp.ConnectAsync(Host, port, ct); });
@@ -139,6 +139,7 @@ public class ServerProcessTests(ITestOutputHelper output)
                 Assert.StartsWith("ok ", await server.AskAsync("Guess6", "login " + Server.Password));
             }
             foreach (string secret in new[] { ann, bob, bob1, Server.Password, "test-password-2", "test-password-3" }) Assert.DoesNotContain(secret, server.AllLogs);
+            Assert.DoesNotContain("\n   at ", server.AllLogs); // nothing a stranger tried above left a stack trace in the log
         }
         catch (Exception) { output.WriteLine(server.Log); throw; }
         finally
@@ -150,7 +151,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     }
 
     // What a stranger can try on the encrypted port. Each ends quickly, and the server goes on.
-    private static async Task RefusalsAsync(Invite to, CancellationToken ct)
+    private static async Task RefusalsAsync(Invite to, string signedIn, CancellationToken ct)
     {
         async Task<string> Say(string text, bool tls = true)
         {
@@ -178,6 +179,24 @@ public class ServerProcessTests(ITestOutputHelper output)
         Assert.Contains("404", await Say("GET /mac?$(id) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"));
         Assert.Contains("404", await Say("GET /mac HTTP/1.1\r\nHost: \"$(id)\"\r\n\r\n"));
         Assert.Contains("404", await Say("GET /draft?cmd=status HTTP/1.1\r\nHost: x\r\n\r\n"));
+        // the shop tells a stranger nothing and hangs up after the first line; the lobby and the game hang up too
+        string shop = await Say("arena1 shop\n{\"op\":\"pages\"}\n{\"op\":\"pages\"}\n");
+        Assert.Contains("BAD_REQUEST", shop);
+        Assert.Single(shop.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Single((await Say("arena1 shop\nnot json at all\n{\"op\":\"pages\"}\n")).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        // a signed-in player is answered, until a line without the sign-in
+        string[] answers = (await Say("arena1 shop\n{\"op\":\"balance\",\"player\":\"" + signedIn + "\",\"request\":\"{}\"}\n{\"op\":\"pages\",\"player\":\"" + signedIn + "\"}\n{\"op\":\"pages\"}\n{\"op\":\"pages\"}\n"))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, answers.Length);
+        Assert.DoesNotContain(answers.Take(2), a => a.Contains("BAD_REQUEST"));
+        Assert.Contains("BAD_REQUEST", answers[2]);
+        Assert.StartsWith("HTTP/1.1 400", await Say("arena1 lobby\nGET / HTTP/1.1\r\n\r\n"));
+        Assert.Equal("", await Say("arena1 game\n" + new string('\0', 8)));       // a frame that is no handshake
+        Assert.Equal("", await Say("arena1 game\n\u0001\0\0\0\u0002\0\0\0xx")); // nor this: two bytes that are no message
+        // another web site open in a player's browser may not post to the page's login
+        string post(string origin) => "arena1 web\nPOST /login HTTP/1.1\r\nHost: 127.0.0.1:1124\r\n" + origin + "Content-Length: 37\r\n\r\nname=Eve&password=long-enough-1&new=1";
+        Assert.Contains("403", await Say(post("Origin: http://evil.example\r\n")));
+        Assert.Contains("\r\n\r\nok Eve.", await Say(post("Origin: http://127.0.0.1:1124\r\n")));
         string script = await Say("GET /mac?ABCDE HTTP/1.1\r\nHost: 192.168.1.20:1125\r\n\r\n");
         Assert.Contains("HOST=\"192.168.1.20\"", script);
         Assert.Contains($"PIN=\"{to.Pin}\"", script);

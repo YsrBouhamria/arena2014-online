@@ -14,7 +14,7 @@ namespace HsServer.Tests;
 [Collection("bind address")]
 public class PvpTimerTests(ITestOutputHelper output)
 {
-    private enum Kind { Plays, Idle, DropsAndReturns, ReturnsBeforeDropping, DropsForGood, NeverComes, LeavesBeforeTheStart, ComesLate }
+    private enum Kind { Plays, Idle, DropsAndReturns, ReturnsBeforeDropping, DropsForGood, NeverComes, LeavesBeforeTheStart, ComesLate, Floods }
     private sealed record Seen(bool Over, bool Rope, int Choices, List<int> Ropes = null!)
     {
         public List<int> Mulligan = new(); // the timers seen while this player had the starting hand to answer
@@ -84,6 +84,28 @@ public class PvpTimerTests(ITestOutputHelper output)
         Assert.True(seen[0].Over);
         Assert.Equal((true, false), (won[0], won[1]));
         Assert.Equal((1016, 984), (ratings.Of("Ann").Rating, ratings.Of("Bob").Rating));
+    }
+
+    // Each refused move costs a log line and a journal line: a client that sends them in a loop loses the game instead.
+    [Fact]
+    public async Task A_player_who_floods_the_game_with_refused_moves_concedes()
+    {
+        var (won, seen, _) = await PlayAsync(Kind.Plays, Kind.Floods, fastClock: false);
+        Assert.Equal((true, false), (won[0], won[1]));
+        Assert.True(seen[1].Over);
+    }
+
+    [Fact]
+    public void Queueing_again_leaves_no_unclaimed_game_behind()
+    {
+        var allocations = new GameAllocations();
+        GameAllocation first = allocations.Allocate(1, null), other = allocations.Allocate(1, null);
+        (first.Player, other.Player) = ("Ann", "Bob");
+        allocations.DropUnclaimed("Ann");
+        allocations.DropUnclaimed(null);
+        Assert.Null(allocations.Claim(first.GameHandle, first.Password));
+        Assert.NotNull(allocations.Claim(other.GameHandle, other.Password));
+        Assert.Equal(32, first.Password.Length); // 16 random bytes: not to be guessed
     }
 
     [Fact]
@@ -186,6 +208,11 @@ public class PvpTimerTests(ITestOutputHelper output)
                 else if (packet is AllOptions options)
                 {
                     if (++choices == 3 && kind == Kind.DropsForGood) return new Seen(false, rope, choices, ropes);
+                    if (choices == 2 && kind == Kind.Floods)
+                    {
+                        for (int i = 0; i < PvpGame.MostWasted + 20; i++) await Write(s, new ChooseOption { Id = options.Id + 1000, Index = 99, Target = 0, SubOption = -1, Position = 0 });
+                        continue;
+                    }
                     if (choices == 3 && kind is Kind.DropsAndReturns or Kind.ReturnsBeforeDropping)
                     {
                         // these options go unanswered: the game sends them again to the new connection

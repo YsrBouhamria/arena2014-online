@@ -855,8 +855,10 @@ internal sealed class MainForm : Form
         if (Invite.Parse(text)?.ToString() is not { } found || found == seenInvite) return;
         seenInvite = found;
         if (switchToJoin && hosting) SetMode(false);
+        bool other = Invite.Parse(invite.Box.Text) is { } had && had.ToString() != found;
         invite.Box.Text = found;
-        if (!hosting) Say("Your friend's invite is filled in from the clipboard.");
+        if (!hosting) Say(other ? "Another invite was in the clipboard and has replaced the one here. Check that it is your friend's."
+            : "Your friend's invite is filled in from the clipboard.");
     }
 
     private void Say(string text) => status.Text = text;
@@ -1003,6 +1005,8 @@ internal sealed class MainForm : Form
         string target = Path.Combine(home, "Server"), marker = Path.Combine(target, "package.txt"), stamp = packed.Length.ToString();
         if (!File.Exists(marker) || File.ReadAllText(marker) != stamp)
         {
+            // a server an older copy of this program left running holds these files
+            if (File.Exists(Path.Combine(target, "run", "HsServer.exe"))) await RunHiddenAsync(Path.Combine(target, "run", "HsServer.exe"), "local", "--stop");
             Say("Installing the server files...");
             using var zip = new ZipArchive(packed);
             await Task.Run(() => zip.ExtractToDirectory(home, overwriteFiles: true));
@@ -1088,6 +1092,7 @@ internal sealed class MainForm : Form
         // the server is rebuilt here when its source is newer than the built one (only where the .NET SDK is installed)
         bool rebuild = await ServerSourceIsNewerAsync();
         if (addressChoice == Internet) await GoOnlineAsync();
+        else if (File.Exists(PortsFile)) { await portCleanup; await Task.Run(ClosePort); } // (the router's port from hosting over the internet before)
         // a server this launcher did not start may not be open to others: it is replaced
         if ((rebuild || server is not { HasExited: false } || serverHost != HostAddress) && await PortOpenAsync()) await StopServerAsync();
         if (rebuild)
@@ -1110,6 +1115,7 @@ internal sealed class MainForm : Form
         foreach (string a in new[] { "local", "--no-client", "--rules", "sabber", "--host", HostAddress, "--login", "--door" }) info.ArgumentList.Add(a);
         if (OtherHome is { Length: > 0 }) { info.ArgumentList.Add("--state"); info.ArgumentList.Add(Path.Combine(home, "state")); } // (its own accounts)
         server = Process.Start(info);
+        Job.Add(ServerJob, server); // (ends with this program, also when it crashes or is killed: no hidden server with an open port)
         serverHost = HostAddress;
         for (int i = 0; i < 180 && !await PortOpenAsync(); i++)
         {
@@ -1118,6 +1124,8 @@ internal sealed class MainForm : Form
         }
         if (!await PortOpenAsync()) throw new InvalidOperationException("the server did not start");
     }
+
+    private static readonly IntPtr ServerJob = Job.Create();
 
     private async Task StopServerAsync()
     {

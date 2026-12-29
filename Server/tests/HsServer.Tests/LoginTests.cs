@@ -7,6 +7,81 @@ namespace HsServer.Tests;
 [Collection("bind address")] // changes Program.DoorAddress
 public class LoginTests
 {
+    // Anyone who reaches the encrypted port can cause log lines: the file starts over when full, and keeps one older one.
+    [Fact]
+    public void The_log_file_has_an_end()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "hsserver-log-" + Guid.NewGuid().ToString("N"), "server.log");
+        long before = Log.MaxFileBytes;
+        try
+        {
+            Log.MaxFileBytes = 4000;
+            Log.ToFile(file);
+            for (int i = 0; i < 300; i++) Log.Info("test", new string('x', 100)); // 40 KB (and whatever other tests log meanwhile)
+            Log.Info("test", "the last line");
+            Log.ToFile(null!);
+            Assert.InRange(new FileInfo(file).Length, 1, 4200);
+            Assert.InRange(new FileInfo(file + ".old").Length, 4000, 4200 + 4000); // (a line of another test may be long)
+            Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(file)!).Length);
+            Assert.Contains("the last line", File.ReadAllText(file) + File.ReadAllText(file + ".old"));
+        }
+        finally
+        {
+            Log.ToFile(null!);
+            Log.MaxFileBytes = before;
+            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+        }
+    }
+
+    // The encrypted port listens where the host said: on that address of this PC, or everywhere for the router's public one.
+    [Fact]
+    public void The_door_listens_on_the_address_the_host_chose()
+    {
+        Assert.Equal(IPAddress.Any, Program.DoorFor(IPAddress.Parse("203.0.113.7")));
+        var mine = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Select(a => a.Address).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).ToList();
+        Assert.NotEmpty(mine);
+        foreach (IPAddress address in mine) Assert.Equal(address, Program.DoorFor(address));
+    }
+
+    // Until the logon nobody knows who a lobby connection is: it gets a short time and a few messages, then it is closed.
+    [Fact]
+    public async Task A_lobby_connection_that_does_not_log_on_is_closed()
+    {
+        var context = new LobbyContext { Account = new RecordedAccount(), SaveData = new SaveDataStore(), Matchmaker = new NoMatchmaker() };
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Task server = new LobbyServer(context, port) { LogonTime = TimeSpan.FromMilliseconds(400) }.RunAsync(cts.Token);
+        async Task<System.Net.WebSockets.ClientWebSocket> ConnectAsync()
+        {
+            var ws = new System.Net.WebSockets.ClientWebSocket();
+            ws.Options.AddSubProtocol(HsServer.Protocol.BgsFrame.SubProtocol);
+            await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), cts.Token);
+            return ws;
+        }
+        async Task<bool> ClosedAsync(System.Net.WebSockets.ClientWebSocket ws)
+        {
+            try { return (await ws.ReceiveAsync(new byte[1000], cts.Token)).MessageType == System.Net.WebSockets.WebSocketMessageType.Close; }
+            catch (System.Net.WebSockets.WebSocketException) { return true; }
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using (var silent = await ConnectAsync()) Assert.True(await ClosedAsync(silent));
+        Assert.InRange(watch.ElapsedMilliseconds, 300, 5000);
+        // and one that sends many messages, none of them a logon (here: not even a call)
+        using (var noisy = await ConnectAsync())
+        {
+            watch.Restart();
+            try { for (int i = 0; i < 30; i++) await noisy.SendAsync(new byte[] { 0, 0 }, System.Net.WebSockets.WebSocketMessageType.Binary, true, cts.Token); }
+            catch (System.Net.WebSockets.WebSocketException) { }
+            Assert.True(await ClosedAsync(noisy));
+        }
+        cts.Cancel();
+        try { await server; } catch (OperationCanceledException) { }
+    }
+
     [Fact]
     public void Only_a_signed_in_credential_opens_a_server_that_is_open_to_the_network()
     {
@@ -116,6 +191,17 @@ public class LoginTests
             }
             Assert.Contains("your address", Knock("Ann\tlogin ann-password-2", "203.0.113.99"));
             Assert.StartsWith("ok ", Knock("Ann\tlogin ann-password-2", "203.0.113.98"));
+
+            // an account from before passwords: its first password only from this PC's draft port (whoever runs the server), or by
+            // the admin's reset. Not from another PC and not from the web page, where it would go to whoever asks first.
+            store.Get("Oldie");
+            store.Get("Oldie2");
+            Assert.Equal("that name is taken", logins.Register("Oldie", "long-enough-1", IPAddress.Parse("203.0.113.50")));
+            Assert.Equal("that name is taken", logins.Register("Oldie", "long-enough-1", IPAddress.Loopback)); // (as the web page asks)
+            Assert.Equal("error: that name is taken", Knock("Oldie\tregister long-enough-1", "203.0.113.50"));
+            Assert.Equal("error: no account has that name", Knock("Oldie\tlogin long-enough-1", "127.0.0.1"));
+            Assert.StartsWith("ok Oldie.", Knock("Oldie\tregister long-enough-1", "127.0.0.1"));
+            Assert.NotNull(logins.Login("Oldie2", logins.Reset("Oldie2")!, out _));
 
             Assert.DoesNotContain("ann-password", File.ReadAllText(Path.Combine(dir, "ann", "auth.json")));
         }

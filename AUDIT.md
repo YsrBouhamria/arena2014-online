@@ -1,8 +1,8 @@
 # Audit, 2026-12-28 (commit 27eb34e)
 
 Three read-only reviews (security, launcher, dead code and docs) of this fork's additions, plus a package check.
-Group 1 is done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
-**[needs test]** = cannot be settled without a second PC, a router or a Mac. Nothing here has been fixed yet.
+Groups 1 and 2 are done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
+**[needs test]** = cannot be settled without a second PC, a router or a Mac.
 
 What is fine: no high-severity hole, no way past the sign-in, no command that acts on another player's account, the invite's
 key check holds on Windows and in the Mac script, passwords and credentials are never logged, the web page cannot be made to
@@ -44,38 +44,51 @@ account, a wrong password, "Forgot password"); those were run against the server
 Also done on the way: a host's password is asked for before the long part (3.6), an invite in the clipboard no longer
 switches the mode during a connect (3.5), a missing mod loader is put back (3.2).
 
-## 2. Before TCP 1125 is forwarded to the internet
+## 2. Before TCP 1125 is forwarded to the internet: changed in version 2.0.1
 
-1. **[checked] An account without a password goes to whoever registers its name first.** `Logins.cs:77-92`. This PC's
-   server has two such accounts from before passwords. Fix: refuse unless the request comes from this PC. Cost: the host
-   claims their own old name here; for a friend's old name the host sets the password (item 1.5).
-2. **[checked] A stranger can fill the disk and hold every connection.**
-   - The log has no size limit and the launcher's server logs verbosely (`Log.cs:21,39`, `LocalRun.cs:37,49`). Lines a
-     stranger can cause without limit: `CommerceServer.cs:85,119`; a wrong game handshake logs a whole stack trace
-     (`GameServer.cs:105-108,136-139`).
-   - The shop answers `pages`/`products` without sign-in and never times out (`CommerceServer.cs:41-60,84-88`).
-     **[review]** The lobby waits for ever for a logon with a 4 MB buffer (`WebSocketAcceptor.cs:51-64`, `LobbySession.cs:76-91`).
-   - `GET /files` is 18 MB without sign-in, and the first requests after a start each build their own copy
-     (`DraftWeb.cs:56,137-150`).
-   - Fix: cap the log (about 50 MB); sign-in before any shop answer; 15 s for the handshake and 30 s for the logon;
-     build `/files` under a lock and send at most two at a time.
-3. **[checked] One socket error ends a listener for good while the server stays up.** `SecureDoor.cs:67-76`,
-   `ArenaServer.cs:44-53`, `DraftWeb.cs:32-41`, `Tunnel.cs:68-72`. The launcher never notices. Fix: catch `SocketException` in the loop and go on.
-4. **[review] A launcher that crashes or is killed leaves a hidden server with 1125 open** until the next hosting or reboot
-   (`Program.cs:1075-1081`). A newer exe then fails on the locked files (`975-990`). Fix: a job object that ends the
-   server with the launcher; `local --stop` before unpacking.
-5. **[review, not run] The administrator step does not escape curly quotes.** `Firewall.cs:89` doubles `'` only; PowerShell
-   also ends a string at U+2018 to U+201B. A user name such as O’Brien in the server's path breaks the script. Fix: refuse such a path.
-6. **[checked] A game seat is guarded by 32 random bits with no limit on guesses.** `GameServer.cs:42-43`. Fix: 16 bytes.
-7. **[review] The encrypted port listens on every network whatever the host chose** (`Program.cs:70`), and the router's
-   port stays open after switching from "Over the internet" to another way (`Program.cs:1053`).
-8. **[review] A signed-in player can grow a game's journal and the log without limit** (`PvpGame.cs:146-150,163-167`,
-   `GameJournal.cs:56,77`) and leak game allocations by queueing in a loop (`Matchmaker.cs:133-142`, `GameServer.cs:38-48`).
-9. **[review] Low:** a stranger can keep a known name locked out and learn which names exist (`Logins.cs:141-151`); any web
-   site can post to `http://127.0.0.1:1124/login` (`DraftWeb.cs:79-100`, no Host check); an invite in the clipboard replaces
-   the friend's without a word (`Program.cs:828-838`); `lobby join` has no attempt limit and a lobby has no kick
-   (`ArenaLobbies.cs:31-56`); a second account can lose on purpose for rating (`Ratings.cs:64-71`); the Mac script downloads
-   the mod loader without a checksum (`DraftWeb.cs:181-185`).
+How each was checked is in brackets. The whole suite is as before (805 pass; the same 72 need the upstream recordings).
+On 2026-12-28 the real game was started against the new server on this PC: it signed in, was matched with the computer and
+took the longer seat password, with no error in the log. The new launcher was not clicked through, nothing was tried from
+a second PC, and the home-network test has not been run again since item 7.
+
+1. **An account without a password no longer goes to whoever registers its name first.** Its first password is set only on
+   this PC's draft port (so by the host, in the launcher) or by the admin's reset, which now works for such an account
+   ("New password for a friend"). Not from another PC and not from the web page. [`LoginTests`.]
+2. **What a stranger can send or hold open is limited.**
+   - The log file starts over at 25 MB and keeps one older file (`Log.cs`): 50 MB at most for one run of the server.
+     Older runs' logs are not cleaned up.
+   - The shop answers nothing without a signed-in player, gives a connection 15 s to show one, and hangs up at the first
+     line that does not (`CommerceServer.cs`).
+   - The lobby gives 15 s for the handshake, then 30 s and at most 20 small messages for the logon (`LobbyServer.cs`,
+     `LobbySession.cs`).
+   - A game connection that claims no seat gets one log line, no stack trace (`GameServer.cs`).
+   - `GET /files` is built once under a lock and sent to two at a time; a third is told to come back (`DraftWeb.cs`).
+   [`ServerProcessTests`: each of these tried through the encrypted port, and no stack trace in the log afterwards;
+   `LoginTests` for the log and the logon time. Not tried: many addresses at once. 25 of them with 40 connections each
+   still fill the port (`SecureDoor.AtOnce`).]
+3. **A socket error no longer ends a listener.** One helper for all seven accept loops (`LimitedLines.NextAsync`), and the
+   launcher's tunnel goes on too. The `door` command stops saying the port is up once it is not. [Read again; such an
+   error cannot be caused on demand here, so this one is not run.]
+4. **The server ends with the launcher, however the launcher ends** (`Launcher/Job.cs`, a Windows job object), and a newer
+   exe stops an older one's server before unpacking over it. [`FirewallTests`: a process in the job ends when the job's
+   handle closes. Not seen with the real launcher: that needs a click on its window.]
+5. **The administrator step takes any path.** The path goes into the script as base64, so no kind of quote in it can end
+   up as code. [`FirewallTests`: PowerShell's own parser finds no error and gives back a path with `’`, `'`, `“` and `$(...)` unchanged.]
+6. **A game seat is guarded by 16 random bytes.** [`PvpTimerTests`, `ServerProcessTests`; a real game client took the longer one: see above.]
+7. **The encrypted port listens on the address the host chose** when that is one of this PC's own (home network,
+   Tailscale), and on all of them only for "Over the internet" (the router passes the port on). The router's port is closed
+   again when the host switches away from "Over the internet". [`LoginTests` for the choice of address. The router part
+   cannot be tried here: this router does no UPnP.]
+8. **A player who floods a game concedes it.** Asking for the whole game again and refused moves are counted; at 200 the
+   player concedes and the rest is dropped unseen (`PvpGame.cs`). Queueing again drops the player's earlier game against
+   the computer that no client came for (`GameAllocations.DropUnclaimed`). [`PvpTimerTests`.]
+9. **Low items.** Done: another web site can no longer post to the page's login (`Origin` is checked; `ServerProcessTests`);
+   an invite from the clipboard that replaces another says so. Left as they are:
+   - A stranger can keep a known name locked (5 wrong passwords, 1 minute) and learn which names exist. A saved sign-in
+     still works while locked, and the best ten are public anyway. A lock per address instead would let many addresses guess at one name.
+   - `lobby join` has no attempt limit and a lobby has no kick: the code is one of 60 million and only signed-in players can try.
+   - A second account can lose on purpose for rating: there is nothing to win.
+   - The Mac script downloads the mod loader from GitHub without a checksum: needs the real file's hash from a Mac setup.
 
 Accepted, not planned: the admin port 1121 and the draft port 1123 trust any program on the host's own PC. A program
 running as that user can already read the accounts folder, so a token there would protect nothing.

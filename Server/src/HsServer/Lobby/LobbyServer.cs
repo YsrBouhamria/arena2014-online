@@ -61,6 +61,7 @@ internal sealed class LobbyContext
 internal sealed class LobbyServer(LobbyContext context, int port)
 {
     private int connections;
+    internal TimeSpan LogonTime = TimeSpan.FromSeconds(30); // (local addition; tests shorten it)
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -71,7 +72,7 @@ internal sealed class LobbyServer(LobbyContext context, int port)
         {
             while (!ct.IsCancellationRequested)
             {
-                TcpClient client = await listener.AcceptTcpClientAsync(ct);
+                TcpClient client = await listener.NextAsync(ct);
                 _ = Task.Run(async () =>
                 {
                     using (client)
@@ -93,12 +94,18 @@ internal sealed class LobbyServer(LobbyContext context, int port)
         string id = "c" + Interlocked.Increment(ref connections);
         try
         {
-            using var socket = await WebSocketAcceptor.AcceptAsync(stream, BgsFrame.SubProtocol, ct);
+            System.Net.WebSockets.WebSocket accepted;
+            using (var patience = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                patience.CancelAfter(TimeSpan.FromSeconds(15)); // (local addition: nobody knows yet who this is)
+                accepted = await WebSocketAcceptor.AcceptAsync(stream, BgsFrame.SubProtocol, patience.Token);
+            }
+            using var socket = accepted;
             Log.Info(id, "connected");
-            await new LobbySession(socket, context, id) { GameHost = gameHost }.RunAsync(ct);
+            await new LobbySession(socket, context, id) { GameHost = gameHost, LogonTime = LogonTime }.RunAsync(ct);
             Log.Info(id, "disconnected");
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException)
+        catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException or InvalidDataException)
         {
             Log.Info(id, "connection ended: " + e.Message);
         }

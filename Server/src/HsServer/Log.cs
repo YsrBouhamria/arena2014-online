@@ -14,11 +14,32 @@ internal static class Log
     /// <summary>Debug lines only in the file, not in the window (the admin console keeps the window readable).</summary>
     public static bool QuietConsoleDebug { get; set; }
 
-    /// <summary>Also write every line to <paramref name="path"/> (flushed per line, readable while running).</summary>
+    /// <summary>Also write every line to <paramref name="path"/> (flushed per line, readable while running); null: no longer.</summary>
     public static void ToFile(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        lock (Gate) file = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+        if (path != null) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        lock (Gate)
+        {
+            file?.Dispose();
+            file = path == null ? null : new StreamWriter(new FileStream(logPath = path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+        }
+    }
+
+    // Local addition: anyone who reaches the encrypted port can cause log lines, so the file has an end. A full one becomes
+    // "<name>.old" (the one before it goes) and a new one starts: at most twice MaxFileBytes on the disk.
+    internal static long MaxFileBytes = 25 * 1024 * 1024;
+    private static string logPath;
+
+    private static void StartOverIfFull()
+    {
+        if (file.BaseStream.Length < MaxFileBytes) return;
+        try
+        {
+            file.Dispose();
+            File.Move(logPath, logPath + ".old", overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // (someone has the old one open: this one is emptied instead)
+        file = new StreamWriter(new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
     }
 
     public static void Info(string area, string message) => Write("INF", area, message);
@@ -36,7 +57,9 @@ internal static class Log
                 if (ConsoleLine is { } toConsole) toConsole(line);
                 else Console.WriteLine(line);
             }
-            file?.WriteLine(line);
+            if (file == null) return;
+            file.WriteLine(line);
+            StartOverIfFull();
         }
     }
 
