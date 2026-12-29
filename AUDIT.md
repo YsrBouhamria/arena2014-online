@@ -123,7 +123,7 @@ only, a second one joining it, a third with an invite nobody answers) with a sec
 5. **While connecting** the name, the invite and the password cannot be edited and the way in cannot be changed (they
    are read at every step). The mode switch by a clipboard invite was fixed in 2.0.0. [Seen in the window: during
    "Connecting..." both tiles and Join are grey, letters typed into the name box do not arrive, a click on "Host a game"
-   changes nothing; afterwards all of it works again.]
+   changes nothing; afterwards all of it works again. The invite and password boxes were not typed into while it connected: read only.]
 6. **Messages.** A failure of the network or the disk is named after its step ("Could not set up the game copy: ...",
    "Could not start the server: ..."), not "Could not connect" for all. Hearthstone not found: a folder picker, the choice
    kept in `hearthstone-folder.txt`. A server that stops while starting gives the full path of its logs. The taken-name
@@ -134,7 +134,7 @@ only, a second one joining it, a third with an invite nobody answers) with a sec
    joining stops the server this window started and closes its router port. `SaveSettings` no longer throws.
    [Seen: the second start on one profile ended by itself within 8 s and the first stayed; one on another profile stayed open.
    Seen in the window: with the first window minimised, a second start brought it back up and ended (three times, two
-   profiles). A host that joined the second test server landed on its draft page; its own server process was gone and
+   profiles). Not seen: the first window coming in front of another program's open window (nothing else was on the screen). A host that joined the second test server landed on its draft page; its own server process was gone and
    nothing listened on 1123 or 1125 any more.]
 8. **Other mods are not copied** with the game: done in 2.0.0 (`GameCopy.NotTheGame`, the same list as `setup.bat`). [`GameCopyTests`.]
 9. **Screen readers and keyboard.** The chosen tile says ", selected"; a card's name carries cost and stats; the deck list
@@ -153,7 +153,9 @@ only, a second one joining it, a third with an invite nobody answers) with a sec
 11. **After a minimise the page lost its title and its glow** (2.0.3; found in the click-through, there since the redesign):
     on the draft page the cards then sat in black squares until the page changed. The background picture was made again
     whenever the window's size changed, and a minimised window has none. It is now made once, at the window's one size.
-    [Seen in the window: before the fix, gone after every restore; with the fix, minimised and brought back, title and glow stay.]
+    [Seen in the window: before the fix, gone after each of three restores (connect page twice, draft page once). With the
+    fix: once, on the connect page, in a build of the same source; title and glow stayed. The draft page was not looked
+    at again, and the packaged 2.0.3 was started only for its title.]
 
 Open in this group: the folder picker (needs a PC without Hearthstone), a key held down, and the two items that need a
 router with UPnP (4) or an antivirus (2).
