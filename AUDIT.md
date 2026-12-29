@@ -98,11 +98,13 @@ The home-network test was run again after item 7. Nothing was tried from a secon
 Accepted, not planned: the admin port 1121 and the draft port 1123 trust any program on the host's own PC. A program
 running as that user can already read the accounts folder, so a token there would protect nothing.
 
-## 3. Smoother: changed in version 2.0.2
+## 3. Smoother: changed in versions 2.0.2 and 2.0.3
 
 How each was checked is in brackets. Seen in the built launcher without a click (demo mode and a fresh test profile,
 read through Windows' accessibility interface and from a picture of the window): the title, a second start, the names a
-screen reader gets. Nothing in this group has been clicked or typed in the window yet: see what is open at the end.
+screen reader gets. On 2026-12-29 the built 2.0.2 launcher was clicked through on three test profiles (a host on this PC
+only, a second one joining it, a third with an invite nobody answers) with a second test server on its own ports;
+"seen in the window" below is that run. It found the fault of item 11, fixed in 2.0.3.
 
 1. **The public address** is asked of two services (`Invite.PublicAddressAsync`: api.ipify.org, then
    checkip.amazonaws.com; IPv4 only), then the router's own word is taken. With neither, one sentence says so and what to
@@ -112,25 +114,35 @@ screen reader gets. Nothing in this group has been clicked or typed in the windo
    installed, the launcher says that an antivirus most likely removed it and which folder to allow. [Read; no antivirus here removes it.]
 3. **The lobby of the last server or name** is no longer opened again: the launcher forgets the lobby it showed when a new
    connect starts. Found on the way: a player who changes their name kept a seat in the lobby under the old name, and the
-   new name could not get in ("that lobby is full"); the old name now leaves its lobby first. [Read; needs two launchers and typing.]
+   new name could not get in ("that lobby is full"); the old name now leaves its lobby first. [Seen in the window: the
+   joiner sat in the host's lobby, changed its name and pressed Join with no password: "Type your password.", and the
+   server then had the host waiting alone and the old name in no lobby. The host that then joined the second server
+   got a fresh draft and no lobby there.]
 4. **The router-port mark** is written after the start-up cleanup has finished, not before: the cleanup removed the fresh
    mark, and the port then stayed open after the exit. [Read; this router does no UPnP.]
 5. **While connecting** the name, the invite and the password cannot be edited and the way in cannot be changed (they
-   are read at every step). The mode switch by a clipboard invite was fixed in 2.0.0. [Read; needs the window.]
+   are read at every step). The mode switch by a clipboard invite was fixed in 2.0.0. [Seen in the window: during
+   "Connecting..." both tiles and Join are grey, letters typed into the name box do not arrive, a click on "Host a game"
+   changes nothing; afterwards all of it works again.]
 6. **Messages.** A failure of the network or the disk is named after its step ("Could not set up the game copy: ...",
    "Could not start the server: ..."), not "Could not connect" for all. Hearthstone not found: a folder picker, the choice
    kept in `hearthstone-folder.txt`. A server that stops while starting gives the full path of its logs. The taken-name
-   and short-password texts were done in 2.0.0 and 2.0.1. [Read; the picker needs a PC without Hearthstone, or the window.]
+   and short-password texts were done in 2.0.0 and 2.0.1. [Seen in the window: an invite
+   to a home address nobody answers ends in "Could not connect: nobody answers there. This invite only works on your
+   friend's own network...". The folder picker and the other step names: read only; this PC has Hearthstone, and it was not hidden for the test.]
 7. **One launcher per profile**: a second start brings the first window forward and ends. Switching from hosting to
    joining stops the server this window started and closes its router port. `SaveSettings` no longer throws.
    [Seen: the second start on one profile ended by itself within 8 s and the first stayed; one on another profile stayed open.
-   Whether the first window really comes forward, and host-to-join: read, not seen.]
+   Seen in the window: with the first window minimised, a second start brought it back up and ended (three times, two
+   profiles). A host that joined the second test server landed on its draft page; its own server process was gone and
+   nothing listened on 1123 or 1125 any more.]
 8. **Other mods are not copied** with the game: done in 2.0.0 (`GameCopy.NotTheGame`, the same list as `setup.bat`). [`GameCopyTests`.]
 9. **Screen readers and keyboard.** The chosen tile says ", selected"; a card's name carries cost and stats; the deck list
    and the run's record have a text (both were drawn only, and the record's older name never reached a screen reader);
    1, 2 and 3 take a draft choice (a key held down takes one), said under the heading. [Seen through the accessibility interface: "Join a friend, selected",
    "Piloted Shredder, cost 4, Neutral Minion, 4 / 3, ...", "Your deck: 2 Mana Wyrm cost 1, ...", "2 wins, 1 loss";
-   the window looks as before. The keys: read, need the window. No pass with Narrator itself.]
+   the window looks as before. Seen in the window: 1 took the first hero, then 1, 3 and 2 each took that one card (deck 1, 2, 3 of 30).
+   A key held down: not testable with the tool used, which sends one press however long it holds. No pass with Narrator itself.]
 10. **Mac**, only changes that cannot be worse than before: the Mac's own `/usr/bin/perl` first, the one in the PATH if it
     lacks what is needed; a line before `codesign`; the launcher is written into `~/Arena2014` and copied to the Desktop,
     so a Desktop that macOS keeps Terminal out of no longer ends the setup without a word; the launcher checks that the
@@ -138,9 +150,13 @@ screen reader gets. Nothing in this group has been clicked or typed in the windo
     [`LoginTests`: bash finds no syntax error in the script or in the launcher it writes, and the launcher starts the Perl
     the setup found. `perl -c` on the tunnel script. The mod loader's download name answers at GitHub (not downloaded).]
     Still **[needs test]** on a real Mac: all of it running, whether the system Perl has `X509_get_X509_PUBKEY`, Apple Silicon.
+11. **After a minimise the page lost its title and its glow** (2.0.3; found in the click-through, there since the redesign):
+    on the draft page the cards then sat in black squares until the page changed. The background picture was made again
+    whenever the window's size changed, and a minimised window has none. It is now made once, at the window's one size.
+    [Seen in the window: before the fix, gone after every restore; with the fix, minimised and brought back, title and glow stay.]
 
-Open in this group: a click-through of 2.0.2 in its window (the locked boxes, keys 1/2/3, a second start bringing the
-first window forward, host then join, a changed name and its lobby, the folder picker), and the two items that need a router with UPnP (4) or an antivirus (2).
+Open in this group: the folder picker (needs a PC without Hearthstone), a key held down, and the two items that need a
+router with UPnP (4) or an antivirus (2).
 
 ## 4. Cleanup
 

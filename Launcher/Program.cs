@@ -598,10 +598,10 @@ internal sealed class MainForm : Form
     // The background is the same for both pages, and every transparent control paints it again: drawn once.
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        if (backdrop == null || backdrop.Size != ClientSize)
+        if (backdrop == null)
         {
-            backdrop?.Dispose();
-            backdrop = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
+            // (made once, at the window's one size. Made again when ClientSize changed, it lost the title and the glow after a minimise)
+            backdrop = new Bitmap((int)(Theme.Width * Theme.K), (int)(Theme.Height * Theme.K));
             using Graphics g = Graphics.FromImage(backdrop);
             g.Clear(Theme.Back);
             Theme.Begin(g);
