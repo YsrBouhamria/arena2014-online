@@ -198,6 +198,15 @@ Over-engineering (`ponytail-audit`):
   - The hand-written form parser in `DraftWeb`: the library one treats repeated and nameless fields differently, on input
     from the network, to save two lines.
 
+Checked: the full suite has the same 72 failures (801 pass: six cases of the deleted function's test are now one
+assertion). After packaging: `source.zip` has 789 files, among them `package.sh`, the .bat files, the docs, the tests
+and the licence texts, and nothing from the state, log, run or card-data folders; `server.zip` has it, `admin.bat` and
+LICENSE; `payload.zip` has the two licence texts and no recorder settings. The built server, started with `local`,
+`--door` and all seven port options on this PC only: every port moved, a bare name was refused ("sign in first"), a
+whole draft ran, `GET /source` gave 403 without a sign-in and, with one, the same bytes as the packed file; the page
+has the licence line. Not done: the menu line clicked, the link clicked in a browser, a game started with Hearthstone
+itself against this version (the bot players of `ServerProcessTests` play a whole game), and the Mac script on a Mac.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.
