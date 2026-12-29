@@ -219,8 +219,13 @@ logged in with a bare name beside it. An old clash between tests, made to happen
 touch that switch now run after all the others. The four licence texts are in `payload.zip` and `source.zip`, unchanged.
 
 Version 2.0.7: the web draft page showed no card pictures, only their text. Since 2026-12-28 it sent no referrer, and the picture
-service answers such a page with 403. It now sends its origin only. [Seen in a browser before and after; the header is asserted
-in `ServerProcessTests`.] The pictures in the README show the launcher's sample data and a test server's web page.
+service answers such a page with 403. It now sends its origin only. [Seen in a browser before and after.
+Replaced in 2.0.8.] The pictures in the README show the launcher's sample data and a test server's web page.
+
+Version 2.0.8: the web page no longer needs that service itself. The host's server fetches each card picture once, keeps it in its
+state folder and gives it to signed-in players, for the draft's cards and heroes only; the page sends no referrer again. [Seen in a
+browser, signed in: every picture there, all of the page's requests to the host's server only; all nine heroes; a card outside the
+draft and a request without a sign-in refused. `CardPicturesTests` and `ServerProcessTests`.]
 
 ## 5. Only a person can test
 

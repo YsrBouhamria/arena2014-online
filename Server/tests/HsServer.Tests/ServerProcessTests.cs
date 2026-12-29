@@ -73,8 +73,12 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.StartsWith("ok ", bob2);
             using (var http = new HttpClient())
             {
-                // (the card picture service refuses a page that sends no referrer at all)
-                using (var page = await http.GetAsync($"http://{tunnel.Address}:{server.WebPort}/", ct)) Assert.Equal("strict-origin", page.Headers.GetValues("Referrer-Policy").Single());
+                // the web page needs nothing from elsewhere; card pictures are for signed-in players, and only of the draft's cards
+                string web = $"http://{tunnel.Address}:{server.WebPort}/";
+                Assert.DoesNotContain("https://", await http.GetStringAsync(web, ct));
+                Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await http.GetAsync(web + "card?id=GVG_096", ct)).StatusCode);
+                using var known = new HttpRequestMessage(HttpMethod.Get, web + "card?id=../door.pfx") { Headers = { { "Authorization", "Bearer " + ann } } };
+                Assert.Equal(System.Net.HttpStatusCode.NotFound, (await http.SendAsync(known, ct)).StatusCode);
                 var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["name"] = "Bob", ["password"] = "test-password-2", ["change"] = "test-password-3" });
                 bob = await (await http.PostAsync($"http://{tunnel.Address}:{server.WebPort}/login", form, ct)).Content.ReadAsStringAsync(ct);
             }

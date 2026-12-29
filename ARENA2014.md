@@ -33,8 +33,9 @@ What it adds:
   hosting for others the launcher reads the rules (no administrator needed), warns, and "Let friends in" opens TCP 1125 for this
   program on this kind of network. Windows asks for an administrator first; on a public network the launcher asks too.
 - **Mac players** paste one Terminal line (launcher: Menu) that sets up the game copy and the same encrypted tunnel (a
-  small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`). The page tells the card picture
-  service where it is embedded (`Referrer-Policy: strict-origin`, without the player's name): the service refuses it otherwise.
+  small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`). Its card pictures come
+  from the host's server (`GET /card?id=ID`, signed in, only the draft's own cards): fetched once from HearthstoneJSON's image service, then kept in
+  `cards` in the state folder (`Admin/CardPictures.cs`). Without the service, cards not fetched yet show as text.
 
 - **Friendly lobbies** (`Game/ArenaLobbies.cs`): one player creates a lobby and shares its 5-character code; the two
   players in a lobby are only matched with each other and wait for each other without a time limit, also before the friend has joined. Players outside a

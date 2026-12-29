@@ -93,10 +93,15 @@ internal sealed class ArenaDrafts(string stateDir)
 
     // ---------------------------------------------------------------- the pool
 
-    private static IEnumerable<SCard> Pool(CardClass cardClass) => SCards.All.Where(c =>
+    private static IEnumerable<SCard> Pool(CardClass cardClass) => SCards.All.Where(c => InPool(c) && (c.HasClass(cardClass) || c.HasClass(CardClass.NEUTRAL)));
+
+    private static bool InPool(SCard c) =>
         c.Collectible && c.Type != CardType.HERO && Sets.Contains(c.Set) && HsServer.Tools.CardCoverage.IsImplemented(c) &&
-        !c.Id.StartsWith("CORE_") && // (today's Core reprints of Naxxramas / GvG cards: the originals are in the pool already)
-        (c.HasClass(cardClass) || c.HasClass(CardClass.NEUTRAL)));
+        !c.Id.StartsWith("CORE_"); // (today's Core reprints of Naxxramas / GvG cards: the originals are in the pool already)
+
+    /// <summary>Is this the id of a card or a hero that a draft can offer? (For its picture: Admin/CardPictures.)</summary>
+    public static bool Offers(string cardId) =>
+        cardId != null && SCards.TryFromId(cardId) is { } c && c.Id == cardId && (InPool(c) || Classes.Any(k => HsServer.Sabber.RandomDecks.Hero(k) == cardId));
 
     private static int HeroDbf(CardClass cardClass) => SCards.FromId(HsServer.Sabber.RandomDecks.Hero(cardClass)).AssetId;
 

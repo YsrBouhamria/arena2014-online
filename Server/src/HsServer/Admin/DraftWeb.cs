@@ -10,6 +10,7 @@ namespace HsServer.Admin;
 /// Local addition (not upstream OpenHS): the Arena draft as a web page, for players without the Windows launcher (Mac).
 ///   GET /                      the draft page (same commands and rules as the launcher's draft screen)
 ///   GET /draft?name=N&amp;cmd=C    one draft command, answered as text (ArenaServer.AnswerAsync)
+///   GET /card?id=ID            a draft card's picture (CardPictures), signed in
 ///   GET /source                this program's source code as a zip (AGPL: for whoever plays on this server), signed in
 /// A Mac opens it through its end of the tunnel, as http://127.0.0.1:1124. On the encrypted port itself (ServeSetupAsync):
 ///   GET /mac[?LOBBY]           the Mac setup script: bash &lt;(curl -fsSk --pinnedpubkey "sha256//KEY" https://HOST:1125/mac)
@@ -19,6 +20,7 @@ namespace HsServer.Admin;
 internal sealed class DraftWeb(ArenaServer arena, int port)
 {
     public const int DefaultPort = 1124;
+    private readonly CardPictures pictures = new(Path.Combine(Program.StateDir(Program.ProjectRoot()), "cards"));
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -124,6 +126,11 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                         string text = await arena.AnswerAsync(bearer ?? query.GetValueOrDefault("name"), query.GetValueOrDefault("cmd"));
                         await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text), ct);
                         break;
+                    case "/card":
+                        if (HsServer.Lobby.Logins.Required && !arena.Knows(bearer)) await SendAsync(stream, "403 Forbidden", "text/plain", "sign in first"u8.ToArray(), ct);
+                        else if (await pictures.GetAsync(query.GetValueOrDefault("id"), ct) is { } png) await SendAsync(stream, "200 OK", "image/png", png, ct);
+                        else await SendAsync(stream, "404 Not Found", "text/plain", "no picture"u8.ToArray(), ct);
+                        break;
                     case "/source":
                         // (package.sh puts it next to the server; a server run from its repository has the source around it)
                         string source = Path.Combine(Program.ProjectRoot(), "Server", "source.zip");
@@ -153,9 +160,8 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 
     private static async Task SendAsync(Stream stream, string status, string type, byte[] body, CancellationToken ct)
     {
-        // (strict-origin: only "http://127.0.0.1:1124" goes along, never the name in the address. With none at all the card picture service answers 403)
         string head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\n" +
-                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin\r\nConnection: close\r\n\r\n";
+                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct);
         await stream.WriteAsync(body, ct);
     }
@@ -359,10 +365,19 @@ let cred = localStorage.getItem('cred') || '';
 if (name && cred.split('.')[0].toLowerCase() !== name.toLowerCase()) cred = '';
 $('uname').value = name;
 const title = w => w.charAt(0) + w.slice(1).toLowerCase();
+const auth = () => cred ? { Authorization: 'Bearer ' + cred } : {};
 async function ask(cmd) {
   const reply = await fetch('/draft?cmd=' + encodeURIComponent(cmd) + (cred ? '' : '&name=' + encodeURIComponent(name)),
-    { cache: 'no-store', headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
+    { cache: 'no-store', headers: auth() });
   return reply.text();
+}
+// a card's picture, from the host's server (fetched, not linked: an <img> could not send the sign-in)
+const pictures = {};
+async function picture(id) {
+  if (pictures[id]) return pictures[id];
+  const reply = await fetch('/card?id=' + encodeURIComponent(id), { headers: auth() });
+  if (!reply.ok) throw new Error(reply.status);
+  return pictures[id] = URL.createObjectURL(await reply.blob());
 }
 async function sign(create) {
   const body = new URLSearchParams({ name: $('uname').value.trim(), password: $('upass').value });
@@ -410,8 +425,8 @@ function show(text, list) {
   choices.forEach((line, i) => {
     const at = line.lastIndexOf('@'), id = at < 0 ? '' : line.slice(at + 1).trim(), label = (at < 0 ? line : line.slice(0, at)).trim();
     const button = document.createElement('button'), img = document.createElement('img'), span = document.createElement('span');
-    img.alt = label; img.src = 'https://art.hearthstonejson.com/v1/render/latest/enUS/256x/' + encodeURIComponent(id) + '.png';
-    img.onerror = () => img.remove();
+    img.hidden = true; img.alt = ''; // (its text is below it, also when there is no picture)
+    picture(id).then(url => { img.src = url; img.hidden = false; }, () => img.remove());
     span.textContent = label;
     button.append(img, span);
     button.onclick = () => go('pick ' + (i + 1));
@@ -463,7 +478,7 @@ function showLobby(text) {
 $('source').onclick = async e => { // (a plain link could not send the sign-in)
   e.preventDefault();
   try {
-    const reply = await fetch('/source', { headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
+    const reply = await fetch('/source', { headers: auth() });
     if (!reply.ok) throw new Error(await reply.text());
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await reply.blob()); link.download = 'arena2014-source.zip'; link.click();

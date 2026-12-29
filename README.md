@@ -130,7 +130,8 @@ flowchart LR
   other ports listen on the host's PC only.
 - The invite carries the server's key. A launcher sends nothing to a server with another one.
 - Passwords are stored on the host as salted hashes. The launcher keeps a 30-day credential instead of the password, encrypted for your Windows user.
-- What it contacts apart from your friend: `art.hearthstonejson.com` for card pictures (the launcher keeps them on your PC), and `api.ipify.org` or
+- What it contacts apart from your friend: `art.hearthstonejson.com` for card pictures (each once: the launcher and the host's server keep them on
+  the PC, and a Mac gets them from the host), and `api.ipify.org` or
   `checkip.amazonaws.com` for your public address when you host over the internet. A Mac's setup also gets BepInEx from GitHub.
 
 Lobbies, ratings, timers, restarts, ports and every option in detail: [ARENA2014.md](ARENA2014.md).
