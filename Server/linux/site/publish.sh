@@ -17,6 +17,9 @@ sed -e "s/{{VERSION}}/$version/; s/{{GAME}}/$game/; s/{{SHA}}/$sha/; s/{{SIZE}}/
 cat > "$out/Caddyfile" <<EOF
 {
 	admin off
+	servers {
+		protocols h1 h2
+	}
 }
 $2 {
 	root * /var/www/arena2014
