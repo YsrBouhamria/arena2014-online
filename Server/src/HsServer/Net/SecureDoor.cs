@@ -31,6 +31,8 @@ internal sealed class SecureDoor
     public bool Listening { get; private set; }
     /// <summary>SHA-256 of the certificate's public key, base64 (what curl --pinnedpubkey takes).</summary>
     public string Pin { get; }
+    /// <summary>The same as an invite has it.</summary>
+    public string Key => Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private readonly X509Certificate2 certificate;
     private readonly ConcurrentDictionary<IPAddress, int> open = new();
     private int total;

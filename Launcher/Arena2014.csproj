@@ -23,5 +23,7 @@
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" Condition="Exists('payload.zip')" />
     <!-- the built server, its card data and its source (package step), installed to %LOCALAPPDATA%\Arena2014 on a PC without it -->
     <EmbeddedResource Include="server.zip" LogicalName="server.zip" Condition="Exists('server.zip')" />
+    <!-- the public server's invite (one line, "arena2014://ADDRESS:1125/KEY"), if there is one: the "Play online" button -->
+    <EmbeddedResource Include="online.txt" LogicalName="online.txt" Condition="Exists('online.txt')" />
   </ItemGroup>
 </Project>

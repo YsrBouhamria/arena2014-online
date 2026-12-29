@@ -174,6 +174,7 @@ internal sealed class AdminCommands(ServerData data)
         account restore <name>                   bring back a deleted account within its 24 hours
         account info <name>                      = show <name>
         account password <name>                  a new random password for a player who forgot theirs (they can change it)
+        account ban <name>                       out of the server, and signed out, until: account unban <name>
         (run-local.bat player <name> starts as <name> and makes it the active account; names: letters, digits, - and _)
         """;
 
@@ -195,7 +196,7 @@ internal sealed class AdminCommands(ServerData data)
                     PlayerAccount p = store.Get(name);
                     bool isActive = p.Name.Equals(active, StringComparison.OrdinalIgnoreCase);
                     DateTime? last = store.LastPlayed(name);
-                    sb.AppendLine($"{(isActive ? "*" : " ")} {p.Name,-20} {Summary(p)}" +
+                    sb.AppendLine($"{(isActive ? "*" : " ")} {p.Name,-20} {Summary(p)}" + (store.Logins.Banned(name) ? "  BANNED" : "") +
                                   (last is DateTime t ? $"  last played {t.ToLocalTime():yyyy-MM-dd HH:mm}" : ""));
                 }
                 foreach (var (name, _, gone) in store.Deleted())
@@ -249,6 +250,11 @@ internal sealed class AdminCommands(ServerData data)
                 return new Result(true, $"account {Arg(1)} restored");
             case "info" when Arg(1) != null:
                 return Show(Arg(1));
+            case "ban" or "unban" when Arg(1) != null:
+                if (!store.Logins.Ban(Arg(1), verb == "ban")) return Error($"no account named {Arg(1)} on this server");
+                if (verb == "unban") return new Result(true, $"{Arg(1)} may sign in again");
+                Game.ArenaLobbies.Shared.Leave(store.Get(Arg(1)).Name);
+                return new Result(true, $"{Arg(1)} is banned{(await store.Get(Arg(1)).DisconnectAsync() > 0 ? " and was signed out" : "")} (a match in progress is played to its end)");
             case "password" when Arg(1) != null:
                 return store.Logins.Reset(Arg(1)) is string password
                     ? new Result(true, $"{Arg(1)}'s new password: {password}\n(where they were signed in they sign in again; they can change it in the launcher)")

@@ -160,6 +160,16 @@ public class LoginTests
             Assert.Null(logins.Resolve(bob));
             Assert.NotNull(logins.Login("Bob", given, out _));
 
+            // banned: not even the right password or an earlier sign-in gets in; the others stay; undone, all is as before
+            Assert.False(logins.Ban("Nobody", true));
+            Assert.True(logins.Ban("ann", true));
+            Assert.Null(logins.Resolve(changed));
+            Assert.Null(logins.Login("Ann", "ann-password-2", out problem));
+            Assert.Equal("this account is banned", problem);
+            Assert.NotNull(logins.Login("Bob", given, out _));
+            Assert.True(logins.Ban("Ann", false));
+            Assert.Equal("Ann", logins.Resolve(changed));
+
             // limits per address: five new accounts an hour, thirty wrong passwords in ten minutes; not for this PC
             DateTime now = DateTime.UtcNow;
             logins.Now = () => now;

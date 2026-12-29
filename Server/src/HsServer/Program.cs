@@ -64,7 +64,12 @@ internal static class Program
 
     internal static int Serve(string[] args)
     {
-        if (Option(args, "--host") is string publicHost && System.Net.IPAddress.TryParse(publicHost, out _))
+        if (Option(args, "--host") is string named && !System.Net.IPAddress.TryParse(named, out _))
+        {
+            Log.Error("server", $"--host takes this machine's address in numbers, not \"{named}\" (an invite may have a name in its place)");
+            return 1;
+        }
+        if (Option(args, "--host") is string publicHost)
         {
             TwoPlayers = true;
             if (System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(publicHost)))
@@ -323,6 +328,7 @@ internal static class Program
             secure.Services["shop"] = (stream, _, _) => shop.ServeAsync(stream, cts.Token);
             secure.Setup = (stream, request) => web.ServeSetupAsync(stream, request, secure, cts.Token);
             arenaServer.Door = secure;
+            Log.Info("door", $"invite: arena2014://{Option(args, "--host") ?? "127.0.0.1"}:{secure.Port}/{secure.Key}"); // (for a server without a launcher: Server/linux)
             door = secure.RunAsync(DoorAddress, cts.Token);
         }
         Task.WaitAll(

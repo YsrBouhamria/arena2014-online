@@ -488,15 +488,25 @@ internal sealed class MainForm : Form
     private Process server, game;
     private Tunnel tunnel; // joined: the encrypted way to the host
     private Invite joined;
-    private bool hosting;
+    private bool hosting, online; // neither: joining a friend
+
+    /// <summary>The public server that "Play online" joins, as an invite: Launcher/online.txt when this program was built
+    /// (ARENA2014_ONLINE instead, to try one). Null: there is none, and no such button.</summary>
+    private static readonly Invite Online = Invite.Parse(Environment.GetEnvironmentVariable("ARENA2014_ONLINE") ?? BuiltIn("online.txt")) is { } i ? i with { Lobby = "" } : null;
+    private bool OnPublic => !hosting && joined != null && joined.Key == Online?.Key; // (also by a friend's invite to it)
+    private static string BuiltIn(string name)
+    {
+        using Stream s = typeof(MainForm).Assembly.GetManifestResourceStream(name);
+        return s == null ? null : new StreamReader(s).ReadToEnd();
+    }
 
     // connect page
     private readonly Panel connectPage = new() { BackColor = Color.Transparent };
     private readonly Entry invite = new("Your friend's invite"), nameBox = new("Your name"), passBox = new("Password");
-    private readonly RoundButton joinTile = new() { Caption = "Join a friend", Size = 12f }, hostTile = new() { Caption = "Host a game", Size = 12f },
+    private readonly RoundButton onlineTile = new() { Caption = "Play online", Size = 12f }, joinTile = new() { Caption = "Join a friend", Size = 12f }, hostTile = new() { Caption = "Host a game", Size = 12f },
         how = new() { Size = 11f }, connect = new() { Primary = true, Size = 16f };
     private readonly RoundButton forgot = new() { Caption = "Forgot password", Quiet = true, Size = 10f, Visible = false };
-    private readonly Label howLabel = new(), hint = new(), passHint = new(), status = new();
+    private readonly Label howLabel = new(), about = new(), hint = new(), passHint = new(), status = new();
     private readonly ProgressBar progress = new() { Visible = false, Style = ProgressBarStyle.Continuous };
     private readonly Image[] fan = new Image[3];
 
@@ -545,7 +555,7 @@ internal sealed class MainForm : Form
         bool known = LoadSettings();
         if (addressChoice.Length == 0) addressChoice = LocalAddresses().FirstOrDefault().Address ?? ThisPc;
         hostTile.Enabled = canHost;
-        SetMode(canHost && hosting);
+        SetMode(canHost && hosting, online || !known);
         Activated += (_, _) => LookForInvite(switchToJoin: !known);
         FormClosing += OnClosing;
         if (File.Exists(PortsFile)) portCleanup = Task.Run(ClosePort); // the last time it ended without closing the router's port
@@ -643,8 +653,14 @@ internal sealed class MainForm : Form
         connectPage.Paint += PaintFan;
         var box = new Card();
         box.SetBounds(600, 104, 488, 646);
-        joinTile.SetBounds(28, 28, 210, 50);
-        hostTile.SetBounds(250, 28, 210, 50);
+        int tile = Online != null ? 136 : 210; // (three beside each other, or two)
+        onlineTile.SetBounds(28, 28, tile, 50);
+        joinTile.SetBounds(Online != null ? 176 : 28, 28, tile, 50);
+        hostTile.SetBounds(460 - tile, 28, tile, 50);
+        onlineTile.Visible = Online != null;
+        onlineTile.Click += (_, _) => SetMode(false, true);
+        Styled(about, 12f, Theme.Ink).SetBounds(26, 98, 436, 70);
+        about.Text = "Play against everyone on the public server. PLAY finds the player closest to your rating.";
         joinTile.Click += (_, _) => SetMode(false);
         hostTile.Click += (_, _) => SetMode(true);
         invite.SetBounds(28, 98, 432, 70);
@@ -669,7 +685,7 @@ internal sealed class MainForm : Form
         progress.SetBounds(28, 618, 432, 8);
         forgot.SetBounds(28, 580, 170, 30);
         forgot.Click += async (_, _) => await ForgotAsync();
-        box.Controls.AddRange(new Control[] { joinTile, hostTile, invite, howLabel, how, hint, nameBox, passBox, passHint, connect, forgot, status, progress });
+        box.Controls.AddRange(new Control[] { onlineTile, joinTile, hostTile, about, invite, howLabel, how, hint, nameBox, passBox, passHint, connect, forgot, status, progress });
         connectPage.Controls.Add(box);
     }
 
@@ -795,6 +811,7 @@ internal sealed class MainForm : Form
     private IEnumerable<(string, Action)> MenuItems()
     {
         yield return ("Copy setup line for a friend on a Mac", async () => await InviteAsync(mac: true));
+        yield return ("Ladder", async () => await LadderAsync());
         yield return ("Change password", async () => await ChangePasswordAsync());
         if (hosting) yield return ("New password for a friend", async () => await FriendPasswordAsync());
         yield return ("Update the game copy", async () =>
@@ -807,7 +824,7 @@ internal sealed class MainForm : Form
         {
             if (GameRuns) { Note("Close Hearthstone first: it is connected to this game."); return; }
             ShowPage(draft: false);
-            SetMode(hosting);
+            SetMode(hosting, online);
             Say("");
         });
         yield return ("Licence and source code", ShowLicence);
@@ -836,27 +853,33 @@ internal sealed class MainForm : Form
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Note("Not unpacked: " + e.Message + "."); }
     }
 
-    private void SetMode(bool host)
+    private void SetMode(bool host, bool publicServer = false)
     {
         hosting = host && canHost;
+        online = publicServer && !hosting && Online != null;
         forgot.Visible = false;
         hostTile.Selected = hosting;
-        joinTile.Selected = !hosting;
+        joinTile.Selected = !hosting && !online;
+        onlineTile.Selected = online;
         hostTile.AccessibleName = hostTile.Caption + (hosting ? ", selected" : ""); // (a screen reader does not see the gold)
-        joinTile.AccessibleName = joinTile.Caption + (hosting ? "" : ", selected");
+        joinTile.AccessibleName = joinTile.Caption + (joinTile.Selected ? ", selected" : "");
+        onlineTile.AccessibleName = onlineTile.Caption + (online ? ", selected" : "");
+        about.Visible = online;
         howLabel.Visible = how.Visible = hosting;
-        invite.Visible = !hosting;
+        invite.Visible = !hosting && !online;
         how.Caption = (Ways().FirstOrDefault(w => w.Value == addressChoice).Text ?? addressChoice) + "   ▾";
-        connect.Caption = hosting ? "Host" : "Join";
+        connect.Caption = hosting ? "Host" : online ? "Go online" : "Join";
         hostTile.Invalidate();
         joinTile.Invalidate();
+        onlineTile.Invalidate();
         ShowHints();
     }
 
     private void ShowHints()
     {
-        Invite to = Invite.Parse(invite.Box.Text);
-        hint.Text = hosting ? addressChoice switch
+        Invite to = online ? Online : Invite.Parse(invite.Box.Text);
+        hint.Text = online ? "To play one particular person there, go online and press \"Invite a friend\"."
+            : hosting ? addressChoice switch
             {
                 Internet => "Opens one encrypted port on your router while you host, and closes it afterwards.",
                 ThisPc => "Nobody else can join. To look around on your own.",
@@ -879,7 +902,7 @@ internal sealed class MainForm : Form
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch (ExternalException) { } // (another program has it open)
         if (Invite.Parse(text)?.ToString() is not { } found || found == seenInvite) return;
         seenInvite = found;
-        if (switchToJoin && hosting) SetMode(false);
+        if (online || switchToJoin && hosting) SetMode(false); // (online, the field for it is not on the page)
         bool other = Invite.Parse(invite.Box.Text) is { } had && had.ToString() != found;
         invite.Box.Text = found;
         if (!hosting) Say(other ? "Another invite was in the clipboard and has replaced the one here. Check that it is your friend's."
@@ -899,13 +922,13 @@ internal sealed class MainForm : Form
     private string Credential(string at) => at != null && credentials.TryGetValue(at, out string c) && c.StartsWith(PlayerName + ".", StringComparison.OrdinalIgnoreCase) ? c : "";
     private string ServerKey => hosting ? "here" : joined?.Key;
 
-    /// <summary>name, host/join, invite, how, lobby, then "SERVER credential" lines, the credential locked to this Windows user.</summary>
+    /// <summary>name, host/join/online, invite, how, lobby, then "SERVER credential" lines, the credential locked to this Windows user.</summary>
     private void SaveSettings()
     {
         try
         {
             Directory.CreateDirectory(home);
-            File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", Invite.Parse(invite.Box.Text)?.ToString() ?? "", addressChoice, lobbyCode }
+            File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : online ? "online" : "join", Invite.Parse(invite.Box.Text)?.ToString() ?? "", addressChoice, lobbyCode }
                 .Concat(credentials.Select(c => c.Key + " " + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Value), null, DataProtectionScope.CurrentUser)))));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // not saved (the disk is full, the file is open elsewhere): asked again the next time
@@ -918,6 +941,7 @@ internal sealed class MainForm : Form
         nameBox.Box.Text = saved.Length > 0 ? saved[0] : Regex.Replace(Environment.UserName, "[^A-Za-z0-9_-]", "");
         if (saved.Length == 0) return false;
         hosting = saved.Length > 1 && saved[1] == "host";
+        online = saved.Length > 1 && saved[1] == "online";
         invite.Box.Text = seenInvite = saved.Length > 2 ? Invite.Parse(saved[2])?.ToString() ?? "" : "";
         addressChoice = saved.Length > 3 ? saved[3] : "";
         if (addressChoice is not (Internet or ThisPc) && !LocalAddresses().Any(a => a.Address == addressChoice)) addressChoice = "";
@@ -1057,7 +1081,7 @@ internal sealed class MainForm : Form
     private async Task ConnectAsync(bool refresh = false)
     {
         if (!Regex.IsMatch(PlayerName, "^[A-Za-z0-9_-]{1,24}$")) { Say("Your name: letters, digits, - and _ only, up to 24."); return; }
-        Invite to = Invite.Parse(invite.Box.Text);
+        Invite to = online ? Online : Invite.Parse(invite.Box.Text);
         if (!hosting && to == null) { Say("Paste your friend's invite first."); return; }
         // (before the long part, not after it)
         if (hosting && Credential("here").Length == 0 && passBox.Box.Text.Length < 8) { Say("Choose a password first: 8 or more characters."); passBox.Box.Focus(); return; }
@@ -1107,7 +1131,8 @@ internal sealed class MainForm : Form
             // (a failure of the network or the disk is named after the step it happened in; anything else says itself what it is)
             string what = e is SocketException or IOException or UnauthorizedAccessException or HttpRequestException || e.Message.StartsWith("nobody answers")
                 ? step + ": " + e.Message : char.ToUpper(e.Message[0]) + e.Message[1..];
-            if (!hosting && to != null && Invite.Private(to.Host) && e.Message.StartsWith("nobody answers"))
+            if (online && e.Message.StartsWith("nobody answers")) what = "The online server does not answer. It may be down for a moment: try again later";
+            else if (!hosting && to != null && Invite.Private(to.Host) && e.Message.StartsWith("nobody answers"))
                 what = "Could not connect: nobody answers there. This invite only works on your friend's own network. If you are somewhere else, ask them to host \"Over the internet\" and send a new invite";
             Say(what + (what.EndsWith('?') || what.EndsWith('.') ? "" : "."));
         }
@@ -1117,7 +1142,7 @@ internal sealed class MainForm : Form
     // While connecting, nothing that it reads at every step can be changed under it: the name, the invite, the way in.
     private void Busy(bool on)
     {
-        connect.Enabled = joinTile.Enabled = how.Enabled = !on;
+        connect.Enabled = onlineTile.Enabled = joinTile.Enabled = how.Enabled = !on;
         hostTile.Enabled = !on && canHost;
         nameBox.Box.ReadOnly = invite.Box.ReadOnly = passBox.Box.ReadOnly = on;
     }
@@ -1333,12 +1358,14 @@ internal sealed class MainForm : Form
     private async Task CheckVersionsAsync()
     {
         Match m = Regex.Match(await AskAsync("version"), @"^version (\S+) game (\S+)");
-        string other = hosting ? "the server on this PC" : "your friend";
+        string other = hosting ? "the server on this PC" : OnPublic ? "the online server" : "your friend";
+        // (the online server is brought up to date by itself, maybe later than this program: only an older program is worth a word)
+        bool same = m.Success && (m.Groups[1].Value == AppVersion || OnPublic && Version.TryParse(m.Groups[1].Value, out Version its) && its < Version.Parse(AppVersion));
         static string Short(string v) => string.Join('.', v.Split('.').Take(2));
-        versionNote = !m.Success || m.Groups[1].Value != AppVersion
-            ? $"You have Arena 2014 version {AppVersion}, {other} has {(m.Success ? m.Groups[1].Value : "an older one")}. Use the same Arena2014.exe on both PCs: the newer one."
+        versionNote = !same && OnPublic ? $"There is a newer Arena 2014: the online server has version {(m.Success ? m.Groups[1].Value : "?")}, you have {AppVersion}. Get the new Arena2014.exe where you got this one."
+            : !same ? $"You have Arena 2014 version {AppVersion}, {other} has {(m.Success ? m.Groups[1].Value : "an older one")}. Use the same Arena2014.exe on both PCs: the newer one."
             : GameVersion(gameDir) is string mine && m.Groups[2].Value != "unknown" && Short(mine) != Short(m.Groups[2].Value)
-            ? $"Your Hearthstone is version {Short(mine)}, {other} has {Short(m.Groups[2].Value)}. Whoever is behind: update Hearthstone in Battle.net, then Menu, \"Update the game copy\"."
+            ? $"Your Hearthstone is version {Short(mine)}, {other} has {Short(m.Groups[2].Value)}. " + (OnPublic ? "If yours is the older one" : "Whoever is behind") + ": update Hearthstone in Battle.net, then Menu, \"Update the game copy\"."
             : "";
         ShowLobby(lobbyNow);
     }
@@ -1386,7 +1413,7 @@ internal sealed class MainForm : Form
             string answer = await reader.ReadToEndAsync(patience.Token);
             return answer.Length > 0 ? answer : throw new IOException("the connection to the host was lost");
         }
-        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException { InnerException: SocketException }) { throw new IOException(hosting ? "the server does not answer" : "the host does not answer"); }
+        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException { InnerException: SocketException }) { throw new IOException(hosting ? "the server does not answer" : OnPublic ? "the online server does not answer" : "the host does not answer"); }
     }
 
     // Without a typed password: the saved credential, if the server still takes it. With one: sign in, or make the account
@@ -1417,6 +1444,7 @@ internal sealed class MainForm : Form
         {
             forgot.Visible = hosting;
             Say(hosting ? "Wrong password. Forgot it? Type a new one above and press \"Forgot password\"."
+                : OnPublic ? "Wrong password, or this name is someone else's here. Forgot it? Whoever runs the online server can make you a new one. Or choose another name."
                 : "Wrong password, or this name is someone else's on this server. Forgot it? Your friend can make you a new one: their Menu, \"New password for a friend\".");
             return false;
         }
@@ -1621,6 +1649,16 @@ internal sealed class MainForm : Form
         }
         catch (System.ComponentModel.Win32Exception) { Note("Nothing was changed: Windows did not get your permission."); }
         finally { letIn.Enabled = true; }
+    }
+
+    private async Task LadderAsync()
+    {
+        try
+        {
+            string top = await AskAsync("ladder");
+            MessageBox.Show(this, top.StartsWith("error:") ? Problem(top) : top + "\n\nOnly games found with PLAY count, not those in a friend's lobby or against the computer.", "The best on this server", MessageBoxButtons.OK, MessageBoxIcon.None);
+        }
+        catch (Exception e) when (e is SocketException or IOException) { Note("No answer: " + e.Message + "."); }
     }
 
     // Copies an invite to this server and this player's lobby (made if there is none).

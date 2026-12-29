@@ -92,6 +92,20 @@ internal sealed class Logins(AccountStore accounts)
         return null;
     }
 
+    /// <summary>`account ban NAME`: out of every door until `account unban` (the mark is a file in the account's folder, so it
+    /// goes along with rename, delete and restore). False: no such account.</summary>
+    // ponytail: by name only. Someone banned can register another name; block their address in the machine's firewall
+    public bool Ban(string name, bool banned)
+    {
+        if (!NameAllowed(name) || !accounts.Exists(name)) return false;
+        if (banned) File.WriteAllText(BanFile(name), DateTime.UtcNow.ToString("u")); else File.Delete(BanFile(name));
+        Log.Info("accounts", $"{name} {(banned ? "banned" : "no longer banned")}");
+        return true;
+    }
+
+    public bool Banned(string name) => File.Exists(BanFile(name));
+    private string BanFile(string name) => Path.Combine(accounts.Root, name.ToLowerInvariant(), "banned");
+
     private static string Unfit(string password) =>
         password == null || password.Length < MinPassword || password.Length > MaxPassword ? $"the password needs {MinPassword} to {MaxPassword} characters"
         : password.Any(char.IsControl) ? "the password can't have tabs or line breaks" : null;
@@ -152,6 +166,7 @@ internal sealed class Logins(AccountStore accounts)
                 return null;
             }
             failures.Remove(name);
+            if (Banned(name)) { problem = "this account is banned"; return null; }
             problem = null;
             Log.Info("accounts", $"{accounts.Get(name).Name} signed in");
             return Issue(name, auth);
@@ -179,7 +194,7 @@ internal sealed class Logins(AccountStore accounts)
         credential = (credential ?? "").Trim();
         string[] parts = credential.Split('.');
         if (parts.Length == 3 && NameAllowed(parts[0]) && long.TryParse(parts[1], out long expiry) && Load(parts[0]) is Auth auth &&
-            expiry > DateTimeOffset.UtcNow.ToUnixTimeSeconds() &&
+            expiry > DateTimeOffset.UtcNow.ToUnixTimeSeconds() && !Banned(parts[0]) &&
             CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(parts[0], expiry, auth)), Encoding.UTF8.GetBytes(parts[2])))
             return accounts.Get(parts[0]).Name;
         return !Required && AccountStore.ValidName(credential) ? credential : null;

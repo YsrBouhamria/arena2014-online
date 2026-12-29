@@ -37,6 +37,10 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         catch (IOException) { return null; }
     }
 
+    /// <summary>The version the card data was exported from (data/dbf-37.2.0.0-20261227): a server without the game itself, on Linux, has only that.</summary>
+    private static string CardDataVersion() =>
+        Regex.Match(Path.GetFileName(Engine.CardDb.FindDefaultDir(Program.ProjectRoot())) ?? "", @"^dbf-(\d+(\.\d+)+)") is { Success: true } m ? m.Groups[1].Value : null;
+
     internal static System.Net.IPAddress AddressOf(TcpClient client) => (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address;
 
     public const int DefaultPort = 1123;
@@ -76,7 +80,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         string name = logins.Resolve(credential);
         string[] words = (command ?? "status").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         // (before sign-in: a launcher of another version should be able to say so)
-        if (words.Length == 1 && words[0] == "version") return $"version {Program.Version} game {GameVersion(Program.GameDir()) ?? "unknown"}";
+        if (words.Length == 1 && words[0] == "version") return $"version {Program.Version} game {GameVersion(Program.GameDir()) ?? CardDataVersion() ?? "unknown"}";
         if (name == null) return Logins.Required ? Logins.Refused : "error: that player name can't be used (letters, digits, - and _, up to 24)";
         if (words.Length == 0 || !Allowed.Contains(words[0].ToLowerInvariant())) return "error: unknown draft command";
         if (words[0].Equals("lobby", StringComparison.OrdinalIgnoreCase)) return Lobby(name, words);
@@ -85,7 +89,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         if (words[0].Equals("renew", StringComparison.OrdinalIgnoreCase)) return logins.Renew(name) is string fresh ? "ok " + fresh : "error: this server has no sign-in";
         // what an invite needs: the encrypted port and its key's fingerprint ('-' and '_' for '+' and '/')
         if (words[0].Equals("door", StringComparison.OrdinalIgnoreCase))
-            return Door is not { Listening: true } ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
+            return Door is not { Listening: true } ? "error: this server is for this PC only" : $"door {Door.Port} {Door.Key}";
         var args = new List<string> { "arena", words[0].ToLowerInvariant() };
         if (args[1] == "pick") args.Add(words.Length > 1 && int.TryParse(words[1], out int n) ? n.ToString() : "0");
         args.Add(name);
