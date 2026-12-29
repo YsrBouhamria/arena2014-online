@@ -9,7 +9,7 @@ What it adds:
   ends the run and deletes the deck (`Lobby/ArenaDrafts.cs`).
 - **1v1 matches** between two real players on one server, random first player (`Game/PvpGame.cs`, `Sabber/PvpEngineGame.cs`).
 - **Windows launcher** (`Launcher/`): one file. Host a game (over the internet, on a home or private network, or for this
-  PC only) or paste a friend's invite, draft with card pictures, press PLAY. The server inside brings its own .NET.
+  PC only) or paste a friend's invite, draft with card pictures (a click, or the keys 1, 2 and 3), press PLAY. The server inside brings its own .NET.
 - **One invite**: "Invite a friend" copies `arena2014://ADDRESS:1125/KEY/LOBBY`. The friend's launcher takes it from the
   clipboard, connects, and is in the same lobby. An invite goes on working after a server restart, as long as the host's address stays the same.
 - **PLAY goes straight to the starting hand** (`client/HsLocalServer/AutoStart.cs`): the game opens and queues the
@@ -21,7 +21,8 @@ What it adds:
   Whoever copies `door.pfx` can pose as that server; delete it and restart for a new key (and send new invites).
 - **The game copy and the card data** (`Launcher/GameCopy.cs`): the launcher copies the installed game once (about 12 GB),
   whole file by whole file, so a copy cut short goes on where it stopped; "Update the game copy" in the menu brings it up to
-  a game that Battle.net has patched. The card database exported from the game is not inside the launcher: at the first hosting the server's card
+  a game that Battle.net has patched. A game that is not where Battle.net says is asked for once (a folder picker;
+  kept in `hearthstone-folder.txt`). The card database exported from the game is not inside the launcher: at the first hosting the server's card
   database is read from the host's own copy (`HsServer update --no-client-sync --no-cross-check`: the game opens once and
   closes; the recorder plugin goes into the copy for that run only). `package.sh` stops if a package holds game files.
 - **Versions** (`Server/Version.props`): one number for the launcher and the server, in the window's title. At connect the
@@ -79,7 +80,8 @@ Planned for the public service, not built yet: hosting on a Linux server. The ta
 Ports: 1125 is the only one to forward (TCP). On this PC only: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft,
 1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network (on that address when it is one of this PC's own,
 on every address for a public one that the router passes on), `--door` on this PC only.
-The server started by the launcher ends with it, however the launcher ends. Its log (`Server/logs`) starts over at 25 MB and keeps one older file.
+The server started by the launcher ends with it, however the launcher ends, and when that launcher joins another game.
+One launcher runs per profile: a second start brings the first window forward. Its log (`Server/logs`) starts over at 25 MB and keeps one older file.
 What a stranger on 1125 gets before signing in: 10 s for the first line, 15 s for a lobby, game or shop handshake, 30 s for
 the lobby logon, at most 40 connections from one address, and a log line at most.
 `--state <folder>` keeps accounts, runs and games in another folder (for a second or a test server); `--lobby-port`,

@@ -19,6 +19,10 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        // one window per profile: a second one would stop the first one's server. It brings the first one forward instead.
+        string profile = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(MainForm.home).TrimEnd('\\').ToLowerInvariant())))[..16];
+        using var one = new Mutex(true, "Arena2014-" + profile, out bool first);
+        if (!first) { MainForm.ShowOther(); return; }
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
     }
@@ -234,7 +238,7 @@ internal sealed class Entry : Panel
 }
 
 /// <summary>Where the run stands: wins of twelve in the ring, one mark per loss of three.</summary>
-internal sealed class RunBoard : Control
+internal sealed class RunBoard : Label // (a label: its Text is what a screen reader gets; it is drawn here)
 {
     private int wins, losses;
 
@@ -247,7 +251,7 @@ internal sealed class RunBoard : Control
     public void Set(int won, int lost)
     {
         (wins, losses) = (won, lost);
-        AccessibleName = $"{won} wins, {lost} losses";
+        Text = $"{won} wins, {lost} losses";
         Invalidate();
     }
 
@@ -290,7 +294,7 @@ internal sealed class RunBoard : Control
 }
 
 /// <summary>The drafted deck: one row per card (cost, name, count) and the mana curve underneath.</summary>
-internal sealed class DeckList : Control
+internal sealed class DeckList : Label // (as RunBoard)
 {
     private List<(int Count, int Cost, string Name)> cards = new();
 
@@ -307,6 +311,7 @@ internal sealed class DeckList : Control
     {
         cards = Regex.Matches(text ?? "", @"^\s*(\d+)x \[(\d+)\] (.+?)\s*$", RegexOptions.Multiline)
             .Select(m => (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), m.Groups[3].Value)).ToList();
+        Text = cards.Count == 0 ? "Your deck is empty" : "Your deck: " + string.Join(", ", cards.Select(c => $"{c.Count} {c.Name} cost {c.Cost}"));
         Invalidate();
     }
 
@@ -399,7 +404,7 @@ internal sealed class CardView : Button
                 "LEGENDARY" => Color.FromArgb(255, 150, 40), _ => Color.FromArgb(200, 200, 200),
             };
         }
-        AccessibleName = $"{name} {meta} {rules}".Trim();
+        AccessibleName = string.Join(", ", new[] { name, cost.Length > 0 ? "cost " + cost : "", meta, stats, rules }.Where(s => s.Length > 0)); // (what the picture shows)
         Invalidate();
     }
 
@@ -481,7 +486,7 @@ internal sealed class MainForm : Form
 
     // (ARENA2014_HOME: a second launcher on one PC, to try hosting and joining together)
     private static readonly string OtherHome = Environment.GetEnvironmentVariable("ARENA2014_HOME");
-    private readonly string home = OtherHome is { Length: > 0 } ? OtherHome
+    internal static readonly string home = OtherHome is { Length: > 0 } ? OtherHome
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arena2014");
     private string serverDir; // ...\Server: next to this program (a development folder) or installed from server.zip; null until then
     private string gameDir;
@@ -819,6 +824,8 @@ internal sealed class MainForm : Form
         forgot.Visible = false;
         hostTile.Selected = hosting;
         joinTile.Selected = !hosting;
+        hostTile.AccessibleName = hostTile.Caption + (hosting ? ", selected" : ""); // (a screen reader does not see the gold)
+        joinTile.AccessibleName = joinTile.Caption + (hosting ? "" : ", selected");
         howLabel.Visible = how.Visible = hosting;
         invite.Visible = !hosting;
         how.Caption = (Ways().FirstOrDefault(w => w.Value == addressChoice).Text ?? addressChoice) + "   ▾";
@@ -877,9 +884,13 @@ internal sealed class MainForm : Form
     /// <summary>name, host/join, invite, how, lobby, then "SERVER credential" lines, the credential locked to this Windows user.</summary>
     private void SaveSettings()
     {
-        Directory.CreateDirectory(home);
-        File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", Invite.Parse(invite.Box.Text)?.ToString() ?? "", addressChoice, lobbyCode }
-            .Concat(credentials.Select(c => c.Key + " " + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Value), null, DataProtectionScope.CurrentUser)))));
+        try
+        {
+            Directory.CreateDirectory(home);
+            File.WriteAllLines(SettingsFile, new[] { PlayerName, hosting ? "host" : "join", Invite.Parse(invite.Box.Text)?.ToString() ?? "", addressChoice, lobbyCode }
+                .Concat(credentials.Select(c => c.Key + " " + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Value), null, DataProtectionScope.CurrentUser)))));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // not saved (the disk is full, the file is open elsewhere): asked again the next time
     }
 
     /// <summary>False: the first start on this PC.</summary>
@@ -963,15 +974,22 @@ internal sealed class MainForm : Form
 
     private async Task GoOnlineAsync()
     {
+        const string offline = "your public address could not be found. Is this PC online? For a friend at your home, choose your home network instead of \"Over the internet\"";
+        string lan = LanAddress() ?? throw new InvalidOperationException(offline);
         Say("Finding your public address...");
-        publicAddress = (await Web.GetStringAsync("https://api.ipify.org")).Trim();
-        if (!System.Net.IPAddress.TryParse(publicAddress, out _)) throw new InvalidOperationException("could not find your public address");
+        string found = await Invite.PublicAddressAsync(Web, "https://api.ipify.org", "https://checkip.amazonaws.com");
         Say("Opening a port on your router...");
-        string lan = LanAddress();
+        await portCleanup; // (first: it removes the mark that the next line makes, and the port would stay open after the exit)
         File.WriteAllText(PortsFile, "");
-        await portCleanup;
         string external = await Task.Run(() => RouterPort(lan));
         if (external == null) File.Delete(PortsFile);
+        // ponytail: when no service answers, the router's word is taken: a provider's shared address then goes unnoticed
+        publicAddress = found ?? (System.Net.IPAddress.TryParse(external, out _) && !Invite.Private(external) ? external : null);
+        if (publicAddress == null)
+        {
+            if (external != null) await Task.Run(ClosePort);
+            throw new InvalidOperationException(offline);
+        }
         internetNote = external == null ? $"Your router did not open the port itself: forward TCP {DoorPort} to {lan} in its settings."
             : external != publicAddress ? "Your provider shares your public address with others, so friends cannot reach you this way. Use a private network such as Tailscale instead." : "";
     }
@@ -1028,7 +1046,9 @@ internal sealed class MainForm : Form
         if (hosting && Credential("here").Length == 0 && passBox.Box.Text.Length < 8) { Say("Choose a password first: 8 or more characters."); passBox.Box.Focus(); return; }
         forgot.Visible = false;
         versionNote = "";
-        connect.Enabled = hostTile.Enabled = joinTile.Enabled = false;
+        lobbyNow = ""; // (the lobby of the last server or name is not opened again on this one)
+        string step = "Could not connect";
+        Busy(true);
         try
         {
             Say("Getting ready...");
@@ -1036,24 +1056,28 @@ internal sealed class MainForm : Form
             tunnel?.Dispose();
             tunnel = null;
             joined = null;
-            if (hosting) await EnsureServerAsync();
+            if (hosting) { step = "Could not install the server files"; await EnsureServerAsync(); }
             else
             {
                 Say("Connecting...");
                 tunnel = await Tunnel.OpenAsync(to, Tunnel.Usual); // (before the long part: a dead invite shows at once)
                 joined = to;
                 draftHost = tunnel.Address;
+                await StopHostingAsync();
                 if (!await SignInAsync()) return;
             }
             if (hosting && refresh && await PortOpenAsync()) await StopServerAsync(); // (the card data is read with the server down)
+            step = "Could not set up the game copy";
             await SetupGameAsync(refresh);
             if (hosting)
             {
+                step = "Could not start the server";
                 await ExportCardsAsync(refresh);
                 await StartServerAsync();
                 draftHost = "127.0.0.1";
                 if (!await SignInAsync()) return;
             }
+            step = "Could not connect";
             Say("");
             ShowPage(draft: true);
             await DraftAsync("status");
@@ -1063,13 +1087,29 @@ internal sealed class MainForm : Form
         }
         catch (Exception e)
         {
-            // (a network failure is "could not connect"; anything else says itself what it is)
-            string what = e is SocketException or IOException || e.Message.StartsWith("nobody answers") ? "Could not connect: " + e.Message : char.ToUpper(e.Message[0]) + e.Message[1..];
+            // (a failure of the network or the disk is named after the step it happened in; anything else says itself what it is)
+            string what = e is SocketException or IOException or UnauthorizedAccessException or HttpRequestException || e.Message.StartsWith("nobody answers")
+                ? step + ": " + e.Message : char.ToUpper(e.Message[0]) + e.Message[1..];
             if (!hosting && to != null && Invite.Private(to.Host) && e.Message.StartsWith("nobody answers"))
                 what = "Could not connect: nobody answers there. This invite only works on your friend's own network. If you are somewhere else, ask them to host \"Over the internet\" and send a new invite";
             Say(what + (what.EndsWith('?') || what.EndsWith('.') ? "" : "."));
         }
-        finally { connect.Enabled = joinTile.Enabled = true; hostTile.Enabled = canHost; progress.Visible = false; }
+        finally { Busy(false); progress.Visible = false; }
+    }
+
+    // While connecting, nothing that it reads at every step can be changed under it: the name, the invite, the way in.
+    private void Busy(bool on)
+    {
+        connect.Enabled = joinTile.Enabled = how.Enabled = !on;
+        hostTile.Enabled = !on && canHost;
+        nameBox.Box.ReadOnly = invite.Box.ReadOnly = passBox.Box.ReadOnly = on;
+    }
+
+    // Joining now: the server this window started for hosting, and its port on the router, do not stay open behind it.
+    private async Task StopHostingAsync()
+    {
+        if (server is { HasExited: false }) { server.Kill(true); await server.WaitForExitAsync(); } // (its own, by its handle: not another launcher's)
+        if (File.Exists(PortsFile)) { await portCleanup; await Task.Run(ClosePort); }
     }
 
     // The server stopped by itself: up again, and running matches with it (they are saved move by move; the games reconnect).
@@ -1119,7 +1159,7 @@ internal sealed class MainForm : Form
         serverHost = HostAddress;
         for (int i = 0; i < 180 && !await PortOpenAsync(); i++)
         {
-            if (server.HasExited) throw new InvalidOperationException("the server stopped while starting (see Server\\logs)");
+            if (server.HasExited) throw new InvalidOperationException("the server stopped while starting. Its log says why: " + Path.Combine(serverDir, "logs"));
             await Task.Delay(500);
         }
         if (!await PortOpenAsync()) throw new InvalidOperationException("the server did not start");
@@ -1209,18 +1249,39 @@ internal sealed class MainForm : Form
         // whole: marked so, or from before the mark (the plugin went in after the copy; Server\setup.bat does the same)
         bool whole = File.Exists(Path.Combine(gameDir, "Hearthstone.exe")) && (File.Exists(Path.Combine(gameDir, GameCopy.Done)) || File.Exists(plugin));
         string live = LiveInstall();
+        if (!whole && live == null) live = AskForGame();
         if (live != null && Path.GetFullPath(live).TrimEnd('\\').Equals(Path.GetFullPath(gameDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) live = null; // (it is the copy)
-        if (!whole && live == null) throw new InvalidOperationException("Hearthstone is not installed on this PC. Install it with Battle.net first.");
+        if (!whole && live == null) throw new InvalidOperationException("Hearthstone was not found on this PC. Install it with Battle.net, or press the button again and show its folder");
         if (live != null && (!whole || refresh)) await CopyGameAsync(live, whole);
-        if (!File.Exists(plugin) || !File.Exists(Path.Combine(gameDir, "winhttp.dll")) || !File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.Preloader.dll")))
+        string loader = Path.Combine(gameDir, "winhttp.dll");
+        if (!File.Exists(plugin) || !File.Exists(loader) || !File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.Preloader.dll")))
         {
             using Stream payload = typeof(MainForm).Assembly.GetManifestResourceStream("payload.zip")
                 ?? throw new InvalidOperationException("this launcher was built without its mod files");
             Say("Installing the mod loader...");
             using var zip = new ZipArchive(payload);
             await Task.Run(() => zip.ExtractToDirectory(gameDir, overwriteFiles: true));
+            await Task.Delay(1500); // (an antivirus takes a moment)
+            if (!File.Exists(loader))
+                throw new InvalidOperationException($"the mod loader (winhttp.dll) was removed right after it was installed, most likely by your antivirus. Allow the folder {gameDir} there and try again");
         }
         else UpdatePlugin(plugin);
+    }
+
+    private static string GameFolderFile => Path.Combine(home, "hearthstone-folder.txt"); // where the player said the game is installed
+
+    // Hearthstone is not where Battle.net says or usually puts it: the player shows the folder, once.
+    private string AskForGame()
+    {
+        using var pick = new FolderBrowserDialog
+        {
+            Description = "Hearthstone was not found. Choose the folder it is installed in (the one with Hearthstone.exe).", UseDescriptionForTitle = true, ShowNewFolderButton = false,
+        };
+        if (pick.ShowDialog(this) != DialogResult.OK) return null;
+        if (!File.Exists(Path.Combine(pick.SelectedPath, "Hearthstone.exe"))) throw new InvalidOperationException("there is no Hearthstone.exe in " + pick.SelectedPath);
+        Directory.CreateDirectory(home);
+        File.WriteAllText(GameFolderFile, pick.SelectedPath);
+        return pick.SelectedPath;
     }
 
     // (Launcher\GameCopy.cs)
@@ -1279,6 +1340,8 @@ internal sealed class MainForm : Form
 
     private static string LiveInstall()
     {
+        try { if (File.ReadAllText(GameFolderFile).Trim() is { } shown && File.Exists(Path.Combine(shown, "Hearthstone.exe"))) return shown; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { } // (never asked, or the folder is gone)
         foreach (string key in new[] { @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone" })
         {
             using RegistryKey k = Registry.LocalMachine.OpenSubKey(key);
@@ -1314,6 +1377,9 @@ internal sealed class MainForm : Form
     private async Task<bool> SignInAsync()
     {
         string typed = passBox.Box.Text;
+        // the name this PC had on this server before gives up its seat in a lobby: the new name could not get into it
+        if (credentials.TryGetValue(ServerKey, out string before) && Credential(ServerKey).Length == 0)
+            try { await SendAsync(before + "\tlobby leave"); } catch (IOException) { }
         if (typed.Length == 0)
         {
             if (Credential(ServerKey).Length > 0 && !(await AskAsync("lobby")).StartsWith("error:"))
@@ -1625,7 +1691,7 @@ internal sealed class MainForm : Form
         else if (picking && pick.Success)
         {
             heading.Text = $"Pick {pick.Groups[1].Value} of 30";
-            subheading.Text = CardView.Title(pick.Groups[2].Value) + ". Take one of these three cards.";
+            subheading.Text = CardView.Title(pick.Groups[2].Value) + ". Take one of these three cards: click it, or press 1, 2 or 3.";
         }
         else if (picking)
         {
@@ -1652,6 +1718,29 @@ internal sealed class MainForm : Form
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
 
+    private static void BringForward(IntPtr window)
+    {
+        if (IsIconic(window)) ShowWindow(window, 9);
+        SetForegroundWindow(window);
+    }
+
+    /// <summary>This program is open already: its window comes forward.</summary>
+    // ponytail: the first other window of this program; with test profiles (ARENA2014_HOME) that may be another profile's
+    internal static void ShowOther()
+    {
+        using Process me = Process.GetCurrentProcess();
+        if (Process.GetProcessesByName(me.ProcessName).FirstOrDefault(p => p.Id != me.Id && p.MainWindowHandle != IntPtr.Zero) is { } other) BringForward(other.MainWindowHandle);
+    }
+
+    // 1, 2 and 3 take a draft choice (as a click does, with its guard against a second one)
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        int n = keyData is >= Keys.D1 and <= Keys.D3 ? keyData - Keys.D1 : keyData is >= Keys.NumPad1 and <= Keys.NumPad3 ? keyData - Keys.NumPad1 : -1;
+        if (n < 0 || !draftPage.Visible || !picks[n].Visible) return base.ProcessCmdKey(ref msg, keyData);
+        picks[n].PerformClick();
+        return true;
+    }
+
     // The running game: ours, or the one it opened in its place (its Reconnect button does), or one left from before.
     private bool GameRuns
     {
@@ -1676,8 +1765,7 @@ internal sealed class MainForm : Form
         if (GameRuns) // (a second one with the same player would throw the first one out)
         {
             game.Refresh();
-            if (IsIconic(game.MainWindowHandle)) ShowWindow(game.MainWindowHandle, 9);
-            SetForegroundWindow(game.MainWindowHandle);
+            BringForward(game.MainWindowHandle);
             Note("Hearthstone is already open: press Play there for the next match.");
             return;
         }

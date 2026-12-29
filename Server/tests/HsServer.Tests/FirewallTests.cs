@@ -63,4 +63,33 @@ public class FirewallTests
         }
         finally { if (!p.HasExited) p.Kill(); }
     }
+
+    // The launcher's "Over the internet": one address service being down, slow or answering something else is not the end.
+    [Fact]
+    public async Task The_public_address_comes_from_the_first_service_that_gives_one()
+    {
+        static string Serve(string body) // answers one request with this (null: with nothing, ever)
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            _ = Task.Run(async () =>
+            {
+                using var client = await listener.AcceptTcpClientAsync();
+                await client.GetStream().ReadAsync(new byte[2048]);
+                if (body == null) await Task.Delay(8000);
+                else await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"));
+                listener.Stop();
+            });
+            return $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/";
+        }
+        var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        closed.Start();
+        string gone = $"http://127.0.0.1:{((System.Net.IPEndPoint)closed.LocalEndpoint).Port}/";
+        closed.Stop();
+
+        using var web = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        Assert.Equal("203.0.113.7", await Invite.PublicAddressAsync(web, gone, Serve(null), Serve("<html>Sign in to this Wi-Fi</html>"), Serve("2001:db8::1\n"), Serve("203.0.113.7\n")));
+        Assert.Null(await Invite.PublicAddressAsync(web, gone, Serve("not an address")));
+        Assert.Null(await Invite.PublicAddressAsync(web));
+    }
 }

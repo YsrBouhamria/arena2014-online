@@ -213,4 +213,44 @@ public class LoginTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    // The Mac setup cannot be run here. Asked of bash itself (Git's, where it is installed): the script a Mac gets, and the
+    // launcher it writes there, have no syntax error, and the launcher starts the Perl that the setup found.
+    [Fact]
+    public void The_Mac_script_and_the_launcher_it_writes_are_valid_bash()
+    {
+        const string bash = @"C:\Program Files\Git\bin\bash.exe";
+        if (!File.Exists(bash)) return;
+        string dir = Directory.CreateTempSubdirectory("arena-mac").FullName;
+        try
+        {
+            (int Code, string Out) Run(string file, bool check)
+            {
+                var info = new System.Diagnostics.ProcessStartInfo(bash) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+                if (check) info.ArgumentList.Add("-n");
+                info.ArgumentList.Add(Path.Combine(dir, file).Replace('\\', '/'));
+                using var p = System.Diagnostics.Process.Start(info)!;
+                string said = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                return (p.ExitCode, said);
+            }
+            string script = HsServer.Admin.DraftWeb.MacScript.Replace("\r\n", "\n");
+            File.WriteAllText(Path.Combine(dir, "setup.sh"), script);
+            Assert.Equal((0, ""), Run("setup.sh", check: true));
+
+            // the launcher: the text between its two marks, filled in as the setup does
+            const string from = "cat > \"$DIR/Arena 2014.command\" <<EOF\n";
+            int start = script.IndexOf(from, StringComparison.Ordinal) + from.Length, end = script.IndexOf("\nEOF\n", start, StringComparison.Ordinal);
+            Assert.True(start > from.Length && end > start);
+            File.WriteAllText(Path.Combine(dir, "fill.sh"), "DIR=/Users/ann/Arena2014 HOST=203.0.113.7 PORT=1125 PIN=abc= NAME=Ann LOBBY=ABCDE PERL=/usr/bin/perl\ncat <<EOF\n" + script[start..end] + "\nEOF\n");
+            var (code, launcher) = Run("fill.sh", check: false);
+            Assert.Equal(0, code);
+            File.WriteAllText(Path.Combine(dir, "launcher.sh"), launcher);
+            Assert.Equal((0, ""), Run("launcher.sh", check: true));
+            Assert.Contains("\"/usr/bin/perl\" \"/Users/ann/Arena2014/tunnel.pl\" \"203.0.113.7\" \"1125\" \"abc=\" &", launcher);
+            Assert.DoesNotContain("\\$", launcher); // (what the launcher works out itself arrived as "$...")
+            Assert.Contains("if ! curl -sS -o /dev/null --max-time 20 \"$WEB/\"; then", launcher);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

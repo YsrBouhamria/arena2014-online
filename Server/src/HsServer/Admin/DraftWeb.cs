@@ -164,7 +164,7 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
         return memory.ToArray();
     }
 
-    private const string MacScript = """
+    internal const string MacScript = """
 #!/bin/bash
 # Arena 2014 on a Mac: makes a private copy of your installed Hearthstone that joins your friend's server.
 # Nothing is changed in /Applications. Everything goes to ~/Arena2014 and one launcher on the Desktop.
@@ -179,7 +179,10 @@ if [ ! -d "$SRC/Hearthstone.app" ]; then
   echo "Hearthstone is not in $SRC. Install it with Battle.net first, then run this line again."
   exit 1
 fi
-if ! perl -MIO::Socket::SSL -e1 2>/dev/null; then
+# the Mac's own Perl has what the encrypted connection needs; another one first in the PATH (Homebrew) may not
+PERL=/usr/bin/perl
+"$PERL" -MIO::Socket::SSL -e1 2>/dev/null || PERL=perl
+if ! "$PERL" -MIO::Socket::SSL -e1 2>/dev/null; then
   echo "This Mac's Perl has no IO::Socket::SSL, which the encrypted connection needs."
   exit 1
 fi
@@ -201,6 +204,7 @@ unzip -oq "$DIR/plugin.zip" -d "$DIR/game"
 chmod +x "$DIR/game/run_bepinex.sh"
 xattr -cr "$DIR/game" 2>/dev/null || true
 # the copy is re-signed on this Mac, otherwise macOS refuses to load the mod loader into it
+echo "Signing the copy for this Mac (a few minutes, with nothing to see)..."
 codesign --force --deep --sign - "$DIR/game/Hearthstone.app" >/dev/null 2>&1 || echo "Note: re-signing the copy failed. If the game opens but does not connect, this is why."
 # this Mac's end of the encrypted connection: the game and the browser talk to 127.0.0.1, this passes it on to the host
 cat > "$DIR/tunnel.pl" <<'EOF'
@@ -252,11 +256,11 @@ while (1) {
   }
 }
 EOF
-cat > "$HOME/Desktop/Arena 2014.command" <<EOF
+cat > "$DIR/Arena 2014.command" <<EOF
 #!/bin/bash
 cd "$DIR/game"
 umask 077
-perl "$DIR/tunnel.pl" "$HOST" "$PORT" "$PIN" &
+"$PERL" "$DIR/tunnel.pl" "$HOST" "$PORT" "$PIN" &
 TUNNEL=\$!
 trap 'kill \$TUNNEL 2>/dev/null' EXIT
 sleep 1
@@ -264,6 +268,10 @@ kill -0 \$TUNNEL 2>/dev/null || exit 1
 WEB="http://127.0.0.1:1124"
 CRED="$DIR/credential"
 LOBBY="\${1-$LOBBY}"
+if ! curl -sS -o /dev/null --max-time 20 "\$WEB/"; then
+  echo "Your friend's server does not answer. Start this again when their Arena 2014 is open and hosting."
+  exit 1
+fi
 open "\$WEB/?name=$NAME&lobby=\$LOBBY"
 # the game signs in with a credential from the server, kept in a file only you can read; the password is not stored
 until [ -s "\$CRED" ] && [[ "\$(curl -sS -H @"\$CRED" "\$WEB/draft?cmd=rating")" == rating* ]]; do
@@ -271,6 +279,7 @@ until [ -s "\$CRED" ] && [[ "\$(curl -sS -H @"\$CRED" "\$WEB/draft?cmd=rating")"
   read -r -s -p "Password for $NAME: " PASS </dev/tty; echo
   REPLY=\$(printf %s "\$PASS" | curl -sS --data-urlencode "name=$NAME" --data-urlencode password@- "\$WEB/login" || echo "error: the server did not answer")
   if [[ "\$REPLY" == ok\ * ]]; then echo "Authorization: Bearer \${REPLY#ok }" > "\$CRED"; else echo "\$REPLY"; fi
+  [[ "\$REPLY" == *"did not answer" ]] && exit 1 # (not a wrong password: asking again would not help)
 done
 while true; do
   read -r -p "Deck drafted on the page? Press Return to play (or close this window to stop). " _ </dev/tty
@@ -279,9 +288,11 @@ while true; do
     ./run_bepinex.sh Hearthstone.app --doorstop-mono-dll-search-path-override "$DIR/game/BepInEx/unstripped_corlib" -launch
 done
 EOF
-chmod +x "$HOME/Desktop/Arena 2014.command"
-echo "Done. From now on, double-click \"Arena 2014\" on your Desktop."
-exec "$HOME/Desktop/Arena 2014.command"
+chmod +x "$DIR/Arena 2014.command"
+# (the copy is done by now: a Desktop that macOS does not let Terminal write to must not undo it)
+if cp "$DIR/Arena 2014.command" "$HOME/Desktop/"; then echo "Done. From now on, double-click \"Arena 2014\" on your Desktop."
+else echo "Done, but the launcher could not be put on your Desktop. Start it from $DIR/Arena 2014.command"; fi
+exec "$DIR/Arena 2014.command"
 """;
 
     private const string Page = """

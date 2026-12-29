@@ -25,6 +25,19 @@ internal sealed record Invite(string Host, int Port, string Key, string Lobby)
         return m.Success && int.Parse(m.Groups[2].Value) is > 0 and < 65536 and int port ? new Invite(m.Groups[1].Value, port, m.Groups[3].Value, m.Groups[4].Value) : null;
     }
 
+    /// <summary>This PC's address as the internet sees it: the first service that answers with one (IPv4, as the invite and
+    /// the router's port are), or null when none does.</summary>
+    public static async Task<string> PublicAddressAsync(HttpClient web, params string[] services)
+    {
+        foreach (string service in services)
+            try
+            {
+                if (IPAddress.TryParse((await web.GetStringAsync(service)).Trim(), out IPAddress a) && a.AddressFamily == AddressFamily.InterNetwork) return a.ToString();
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { } // down, or no answer in time: the next one
+        return null;
+    }
+
     public override string ToString() => $"arena2014://{Host}:{Port}/{Key}" + (Lobby is { Length: > 0 } ? "/" + Lobby : "");
     /// <summary>The key as curl --pinnedpubkey takes it.</summary>
     public string Pin => Key.Replace('-', '+').Replace('_', '/') + "=";

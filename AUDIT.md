@@ -1,7 +1,7 @@
 # Audit, 2026-12-28 (commit 27eb34e)
 
 Three read-only reviews (security, launcher, dead code and docs) of this fork's additions, plus a package check.
-Groups 1 and 2 are done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
+Groups 1, 2 and 3 are done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
 **[needs test]** = cannot be settled without a second PC, a router or a Mac.
 
 What is fine: no high-severity hole, no way past the sign-in, no command that acts on another player's account, the invite's
@@ -98,20 +98,49 @@ The home-network test was run again after item 7. Nothing was tried from a secon
 Accepted, not planned: the admin port 1121 and the draft port 1123 trust any program on the host's own PC. A program
 running as that user can already read the accounts folder, so a token there would protect nothing.
 
-## 3. Smoother
+## 3. Smoother: changed in version 2.0.2
 
-All **[review]** unless marked.
+How each was checked is in brackets. Seen in the built launcher without a click (demo mode and a fresh test profile,
+read through Windows' accessibility interface and from a picture of the window): the title, a second start, the names a
+screen reader gets. Nothing in this group has been clicked or typed in the window yet: see what is open at the end.
 
-1. The public address comes from one service; when it fails the player sees raw error text (`Program.cs:943,1030`).
-2. Only the plugin file is checked, not the mod loader: an antivirus that removes `winhttp.dll` leaves the game unmodded without a word (`Program.cs:1144,1165-1173`).
-3. The last lobby code is opened again on another server or under another name (`Program.cs:1319-1320`).
-4. **[checked]** The router-port marker is written before the start-up cleanup has finished (`Program.cs:947-948`): the port can stay open after exit. Swap the two lines.
-5. **[checked]** An invite arriving in the clipboard during a running "Host" switches the mode mid-way; the name box stays editable (`Program.cs:550,828-838,1007-1027`).
-6. Messages that leave a player stuck: "Could not connect:" in front of every failure (`1030`); Hearthstone not found has no folder picker (`1147`); "see Server\logs" without a path (`1085`); a taken name reads "wrong name or password" (`1236`); a host's too-short password shows only after the long part (`1222-1232`).
-7. Two launchers on one profile stop each other's server; switching from hosting to joining leaves the server and the router port; `SaveSettings` can throw in the leave handler (`764`).
-8. The launcher copies the installed game whole, other mods included (`1150-1162`); `setup.bat:53` leaves out BepInEx, winhttp.dll and HsMod.
-9. Screen readers and keyboard: the Join/Host tiles do not say which is chosen, a card's name lacks cost and stats, the deck list has no text, no keys 1/2/3 for picks.
-10. Mac, all **[needs test]**: `perl` from PATH instead of `/usr/bin/perl` (`DraftWeb.cs:167,244`); the Desktop file is written last under `set -e` (`240-244`); minutes of silence during `codesign` (`264`); a password prompt in a loop when the host is not reachable (`249-259`); whether the system Perl has `X509_get_X509_PUBKEY`, the mod loader's download name, and Apple Silicon.
+1. **The public address** is asked of two services (`Invite.PublicAddressAsync`: api.ipify.org, then
+   checkip.amazonaws.com; IPv4 only), then the router's own word is taken. With neither, one sentence says so and what to
+   choose instead. [`FirewallTests`: a closed port, a service that never answers, a sign-in page and an IPv6 answer are
+   passed over for the next one; nothing answering gives no address. Not hosted "Over the internet": that asks the router.]
+2. **The mod loader** was already put back when missing (2.0.0). New: if `winhttp.dll` is gone again 1.5 s after it was
+   installed, the launcher says that an antivirus most likely removed it and which folder to allow. [Read; no antivirus here removes it.]
+3. **The lobby of the last server or name** is no longer opened again: the launcher forgets the lobby it showed when a new
+   connect starts. Found on the way: a player who changes their name kept a seat in the lobby under the old name, and the
+   new name could not get in ("that lobby is full"); the old name now leaves its lobby first. [Read; needs two launchers and typing.]
+4. **The router-port mark** is written after the start-up cleanup has finished, not before: the cleanup removed the fresh
+   mark, and the port then stayed open after the exit. [Read; this router does no UPnP.]
+5. **While connecting** the name, the invite and the password cannot be edited and the way in cannot be changed (they
+   are read at every step). The mode switch by a clipboard invite was fixed in 2.0.0. [Read; needs the window.]
+6. **Messages.** A failure of the network or the disk is named after its step ("Could not set up the game copy: ...",
+   "Could not start the server: ..."), not "Could not connect" for all. Hearthstone not found: a folder picker, the choice
+   kept in `hearthstone-folder.txt`. A server that stops while starting gives the full path of its logs. The taken-name
+   and short-password texts were done in 2.0.0 and 2.0.1. [Read; the picker needs a PC without Hearthstone, or the window.]
+7. **One launcher per profile**: a second start brings the first window forward and ends. Switching from hosting to
+   joining stops the server this window started and closes its router port. `SaveSettings` no longer throws.
+   [Seen: the second start on one profile ended by itself within 8 s and the first stayed; one on another profile stayed open.
+   Host-to-join: read.]
+8. **Other mods are not copied** with the game: done in 2.0.0 (`GameCopy.NotTheGame`, the same list as `setup.bat`). [`GameCopyTests`.]
+9. **Screen readers and keyboard.** The chosen tile says ", selected"; a card's name carries cost and stats; the deck list
+   and the run's record have a text (both were drawn only, and the record's older name never reached a screen reader);
+   1, 2 and 3 take a draft choice, said under the heading. [Seen through the accessibility interface: "Join a friend, selected",
+   "Piloted Shredder, cost 4, Neutral Minion, 4 / 3, ...", "Your deck: 2 Mana Wyrm cost 1, ...", "2 wins, 1 losses";
+   the window looks as before. The keys: read, need the window. No pass with Narrator itself.]
+10. **Mac**, only changes that cannot be worse than before: the Mac's own `/usr/bin/perl` first, the one in the PATH if it
+    lacks what is needed; a line before `codesign`; the launcher is written into `~/Arena2014` and copied to the Desktop,
+    so a Desktop that macOS keeps Terminal out of no longer ends the setup without a word; the launcher checks that the
+    host answers before it asks for a password, and stops asking when the host is gone.
+    [`LoginTests`: bash finds no syntax error in the script or in the launcher it writes, and the launcher starts the Perl
+    the setup found. `perl -c` on the tunnel script. The mod loader's download name answers at GitHub (not downloaded).]
+    Still **[needs test]** on a real Mac: all of it running, whether the system Perl has `X509_get_X509_PUBKEY`, Apple Silicon.
+
+Open in this group: a click-through of 2.0.2 in its window (the locked boxes, keys 1/2/3, host then join, a changed name
+and its lobby, the folder picker), and the two items that need a router with UPnP (4) or an antivirus (2).
 
 ## 4. Cleanup
 
