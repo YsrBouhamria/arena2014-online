@@ -1,5 +1,7 @@
 # Arena 2014 (online)
 
+How to play is in [README.md](README.md). This page is how it works, every option, and how to try and test it.
+
 A fork of [OpenHS-Server](https://github.com/Renovice/OpenHS-Server) (AGPL-3.0, see LICENSE) that adds a 2014-style Arena
 for two friends. Everything marked "local addition" in the source is from this fork.
 
@@ -31,7 +33,8 @@ What it adds:
   hosting for others the launcher reads the rules (no administrator needed), warns, and "Let friends in" opens TCP 1125 for this
   program on this kind of network. Windows asks for an administrator first; on a public network the launcher asks too.
 - **Mac players** paste one Terminal line (launcher: Menu) that sets up the game copy and the same encrypted tunnel (a
-  small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`).
+  small Perl script), and draft in the browser at `http://127.0.0.1:1124` (`Admin/DraftWeb.cs`). The page tells the card picture
+  service where it is embedded (`Referrer-Policy: strict-origin`, without the player's name): the service refuses it otherwise.
 
 - **Friendly lobbies** (`Game/ArenaLobbies.cs`): one player creates a lobby and shares its 5-character code; the two
   players in a lobby are only matched with each other and wait for each other without a time limit, also before the friend has joined. Players outside a
@@ -92,7 +95,7 @@ plugin inside. It needs Git Bash, Python, the .NET 9 SDK (server) and the .NET 1
 once before. Commit first, and close the launcher, the server and the game.
 
 Licence and source (AGPL-3.0): the program carries the source of the commit it was built from (`Server/source.zip`, made
-by `git archive`). The launcher puts it next to its settings (Menu, "Licence and source code"), and the server gives it to
+by `git archive`, without the README's pictures). The launcher puts it next to its settings (Menu, "Licence and source code"), and the server gives it to
 a signed-in player (`GET /source`: the link at the bottom of the web draft page, which the Mac setup script names). The
 mod loader is other people's work: `Server/loader/BepInEx/NOTICE.txt`.
 

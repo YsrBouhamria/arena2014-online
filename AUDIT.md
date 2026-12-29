@@ -218,6 +218,10 @@ Version 2.0.5 changes no code of the server or the launcher. A test failed once 
 logged in with a bare name beside it. An old clash between tests, made to happen on purpose to be sure; the classes that
 touch that switch now run after all the others. The four licence texts are in `payload.zip` and `source.zip`, unchanged.
 
+Version 2.0.7: the web draft page showed no card pictures, only their text. Since 2026-12-28 it sent no referrer, and the picture
+service answers such a page with 403. It now sends its origin only. [Seen in a browser before and after; the header is asserted
+in `ServerProcessTests`.] The pictures in the README show the launcher's sample data and a test server's web page.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

@@ -555,14 +555,16 @@ internal sealed class MainForm : Form
         if (Environment.GetEnvironmentVariable("ARENA2014_DEMO") is { Length: > 0 } demo)
         {
             ShowPage(draft: true);
-            who.Text = "TestAnn   ·   rating 1016";
-            string list = "  2x [1] Mana Wyrm\n  1x [2] Frostbolt\n  2x [2] Sorcerer's Apprentice\n  1x [3] Arcane Intellect\n  2x [4] Chillwind Yeti\n  1x [4] Fireball\n  1x [6] Boulderfist Ogre\n  1x [7] Flamestrike";
+            who.Text = "Ann   ·   rating 1016";
+            string list = demo is "ready" or "blocked"
+                ? "  2x [1] Mana Wyrm\n  1x [1] Zombie Chow\n  2x [2] Frostbolt\n  2x [2] Haunted Creeper\n  1x [2] Mad Scientist\n  2x [2] Sorcerer's Apprentice\n  2x [3] Arcane Intellect\n  2x [3] Harvest Golem\n  1x [3] Spider Tank\n  2x [4] Chillwind Yeti\n  2x [4] Fireball\n  2x [4] Piloted Shredder\n  2x [4] Water Elemental\n  1x [5] Azure Drake\n  1x [5] Sludge Belcher\n  2x [6] Boulderfist Ogre\n  1x [7] Dr. Boom\n  2x [7] Flamestrike"
+                : "  2x [1] Mana Wyrm\n  1x [2] Frostbolt\n  2x [2] Sorcerer's Apprentice\n  1x [3] Arcane Intellect\n  2x [4] Chillwind Yeti\n  1x [4] Fireball\n  1x [6] Boulderfist Ogre\n  1x [7] Flamestrike";
             ShowDraft(demo is "ready" or "blocked" ? "deck ready (MAGE, 30 cards), record 2-1. In the game press Play"
                 : demo == "hero" ? "  1) MAGE @HERO_08\n  2) ROGUE @HERO_03\n  3) PRIEST @HERO_09"
                 : "pick 12 of 30 (MAGE): `arena pick 1`\n  1) [2] Frostbolt  (FREE, MAGE, SPELL) :: Deal 3 damage to a character and Freeze it. @VAN_CS2_024\n  2) [4] Piloted Shredder  (COMMON, NEUTRAL, MINION) {4/3} :: Deathrattle: Summon a random 2-Cost minion. @GVG_096\n  3) [5] Loatheb  (LEGENDARY, NEUTRAL, MINION) {5/5} :: Battlecry: Enemy spells cost (5) more next turn. @FP1_030", list);
             lobbyTimer.Stop();
             walled = demo == "blocked";
-            ShowLobby(walled ? "lobby ABCDE: waiting for a friend to join with this code" : demo == "ready" ? "lobby ABCDE: TestAnn and TestBob. You are matched with each other when both have pressed PLAY." : "no lobby");
+            ShowLobby(walled ? "lobby ABCDE: waiting for a friend to join with this code" : demo == "ready" ? "lobby ABCDE: Ann and Bob. You are matched with each other when both have pressed PLAY." : "no lobby");
         }
     }
 

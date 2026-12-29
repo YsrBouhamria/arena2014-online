@@ -73,6 +73,8 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.StartsWith("ok ", bob2);
             using (var http = new HttpClient())
             {
+                // (the card picture service refuses a page that sends no referrer at all)
+                using (var page = await http.GetAsync($"http://{tunnel.Address}:{server.WebPort}/", ct)) Assert.Equal("strict-origin", page.Headers.GetValues("Referrer-Policy").Single());
                 var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["name"] = "Bob", ["password"] = "test-password-2", ["change"] = "test-password-3" });
                 bob = await (await http.PostAsync($"http://{tunnel.Address}:{server.WebPort}/login", form, ct)).Content.ReadAsStringAsync(ct);
             }

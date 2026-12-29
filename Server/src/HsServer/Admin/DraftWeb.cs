@@ -153,8 +153,9 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 
     private static async Task SendAsync(Stream stream, string status, string type, byte[] body, CancellationToken ct)
     {
+        // (strict-origin: only "http://127.0.0.1:1124" goes along, never the name in the address. With none at all the card picture service answers 403)
         string head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\n" +
-                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
+                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct);
         await stream.WriteAsync(body, ct);
     }
