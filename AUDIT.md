@@ -49,7 +49,7 @@ switches the mode during a connect (3.5), a missing mod loader is put back (3.2)
 How each was checked is in brackets. The whole suite is as before (805 pass; the same 72 need the upstream recordings).
 On 2026-12-28 the real game was started against the new server on this PC: it signed in, was matched with the computer and
 took the longer seat password, with no error in the log. The 2.0.1 launcher hosted once in its own window (item 4).
-Nothing was tried from a second PC, and the home-network test has not been run again since item 7.
+The home-network test was run again after item 7. Nothing was tried from a second PC.
 
 1. **An account without a password no longer goes to whoever registers its name first.** Its first password is set only on
    this PC's draft port (so by the host, in the launcher) or by the admin's reset, which now works for such an account
@@ -81,8 +81,9 @@ Nothing was tried from a second PC, and the home-network test has not been run a
 6. **A game seat is guarded by 16 random bytes.** [`PvpTimerTests`, `ServerProcessTests`; a real game client took the longer one: see above.]
 7. **The encrypted port listens on the address the host chose** when that is one of this PC's own (home network,
    Tailscale), and on all of them only for "Over the internet" (the router passes the port on). The router's port is closed
-   again when the host switches away from "Over the internet". [`LoginTests` for the choice of address. The router part
-   cannot be tried here: this router does no UPnP.]
+   again when the host switches away from "Over the internet". [`LoginTests` for the choice of address; `ServerProcessTests` on the home-network address
+   (`ARENA2014_TEST_HOST`): passed, and while it ran the port listened on that address only, not on 0.0.0.0. The router
+   part cannot be tried here: this router does no UPnP.]
 8. **A player who floods a game concedes it.** Asking for the whole game again and refused moves are counted; at 200 the
    player concedes and the rest is dropped unseen (`PvpGame.cs`). Queueing again drops the player's earlier game against
    the computer that no client came for (`GameAllocations.DropUnclaimed`). [`PvpTimerTests`.]
