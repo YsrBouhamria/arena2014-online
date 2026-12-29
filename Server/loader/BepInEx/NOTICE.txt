@@ -3,12 +3,15 @@ passed on as the upstream project (github.com/Renovice/OpenHS-Server) ships it:
 
 - BepInEx 5.4.23 (BepInEx\core): GNU Lesser General Public License 2.1, see LGPL-2.1.txt in this folder.
   Source: github.com/BepInEx/BepInEx
-  It brings libraries of its own (Harmony, MonoMod, Mono.Cecil), each under its own licence: see that repository.
+  It brings libraries of its own (Harmony, MonoMod, Mono.Cecil): MIT licence, see LICENSES-MIT.txt.
 - Unity Doorstop 4 (winhttp.dll and doorstop_config.ini, one folder up): GNU Lesser General Public License 2.1.
   Source: github.com/NeighTools/UnityDoorstop
-- Unstripped Mono class libraries (BepInEx\unstripped_corlib): MIT licence. Source: the Mono project, in the build Unity uses
+- Unstripped Mono class libraries (BepInEx\unstripped_corlib): MIT licence, see LICENSE-Mono.txt.
+  Source: github.com/Unity-Technologies/mono (the build Unity uses)
+  Newtonsoft.Json.dll in the same folder: MIT licence, see LICENSES-MIT.txt.
+  UniTask.dll and UniTask.Linq.dll in the same folder: MIT licence. Source: github.com/Cysharp/UniTask
 - HsRecorder.dll (BepInEx\plugins, in the server's files only): the upstream project's recorder, used once to read
   the card data from your own copy of the game. Source: github.com/Renovice/OpenHS-Recorder
+  That repository has no licence file; it only says that the recorder is part of the OpenHS project.
 
-Not here yet: the copyright and permission notices of the MIT-licensed parts, and HsRecorder's own licence. They
-are at the addresses above.
+Not here yet: UniTask's licence file. It is at the address above.

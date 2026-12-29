@@ -177,9 +177,10 @@ Docs and licence:
   signed-in player (`GET /source` on the web port: a link at the bottom of the draft page, named in the Mac script).
   `Server/loader/BepInEx` has the LGPL-2.1 text and a NOTICE that says what each part is and where its source is.
   [The zips: listed after packaging, see "Checked" below. The menu line: compiled, not clicked.]
-  Open: the copyright notices of the MIT-licensed parts of the loader and HsRecorder's own licence are not in the
-  package (they need a download; the NOTICE says where they are). `HsRecorder.dll` is still a binary from the original
-  project without its source here. `GET /files` (18 MB for a Mac's setup) still has 60 s for everything: too little on a slow connection.
+  Version 2.0.5 adds the licence files of the loader's MIT-licensed parts, downloaded from each project at the version
+  used here (`LICENSES-MIT.txt`; Mono's own, `LICENSE-Mono.txt`, from the head of its main branch).
+  Open: UniTask's licence file is not there yet, and HsRecorder has none to add: its repository has no licence file.
+  `HsRecorder.dll` is still a binary from the original project without its source here. `GET /files` (18 MB for a Mac's setup) still has 60 s for everything: too little on a slow connection.
 - `test.bat` and README say that 72 tests fail without the recordings; `admin.bat` is packed next to the server; ADMIN.md
   has the `arena` commands and `--host`, `--door`, `--state`; the usage text names this fork's options.
 
