@@ -53,7 +53,9 @@ a second PC, and the home-network test has not been run again since item 7.
 
 1. **An account without a password no longer goes to whoever registers its name first.** Its first password is set only on
    this PC's draft port (so by the host, in the launcher) or by the admin's reset, which now works for such an account
-   ("New password for a friend"). Not from another PC and not from the web page. [`LoginTests`.]
+   ("New password for a friend"). Not from another PC, not from the web page, and not through the encrypted port from
+   this PC's own address (a tunnel service on the host's PC passes everyone on from there; they also share one address
+   for the sign-in limits now). A friend with such a name is told to ask the host. [`LoginTests`, `ServerProcessTests`.]
 2. **What a stranger can send or hold open is limited.**
    - The log file starts over at 25 MB and keeps one older file (`Log.cs`): 50 MB at most for one run of the server.
      Older runs' logs are not cleaned up.

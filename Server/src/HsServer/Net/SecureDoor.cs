@@ -102,7 +102,9 @@ internal sealed class SecureDoor
                 string[] words = hello.Split(' ');
                 string host = words.Length > 2 && IPAddress.TryParse(words[2], out IPAddress a) && IPAddress.IsLoopback(a) ? a.ToString() : "127.0.0.1";
                 if (words.Length < 2 || words[0] != "arena1" || !Services.TryGetValue(words[1], out var service)) return;
-                await service(tls, from, host);
+                // From this PC's own address: a forwarding program here (a tunnel service, where the router opens no port), so
+                // everyone it passes on. They share one address for the sign-in limits, which this PC's own ports are free of.
+                await service(tls, IPAddress.IsLoopback(from) ? IPAddress.None : from, host);
             }
             // (anyone can knock: a scanner, a browser, a wrong key. Not worth a line each)
             catch (Exception e) when (e is IOException or OperationCanceledException or AuthenticationException or InvalidDataException or SocketException)

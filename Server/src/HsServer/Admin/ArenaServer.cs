@@ -59,7 +59,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
             while (!ct.IsCancellationRequested)
             {
                 TcpClient client = await listener.NextAsync(ct);
-                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), AddressOf(client), ct); }, ct);
+                _ = Task.Run(async () => { using (client) await ServeAsync(client.GetStream(), AddressOf(client), ct, here: true); }, ct);
             }
         }
         catch (OperationCanceledException) { }
@@ -112,7 +112,9 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
         return lobbies.Status(name);
     }
 
-    internal async Task ServeAsync(Stream stream, System.Net.IPAddress from, CancellationToken outer)
+    /// <param name="here">this PC's own draft port, not the encrypted one: by the address alone, a connection that some
+    /// forwarding program on this PC passes on to the encrypted port would look local too</param>
+    internal async Task ServeAsync(Stream stream, System.Net.IPAddress from, CancellationToken outer, bool here = false)
     {
         using (var patience = CancellationTokenSource.CreateLinkedTokenSource(outer))
         {
@@ -127,7 +129,7 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
                 // "name TAB login PASSWORD" / "name TAB register PASSWORD": the password is the rest of the line
                 string[] passwords = command.StartsWith("password ") ? command[9..].Split('\t', 2) : Array.Empty<string>();
                 string text = command.StartsWith("login ") ? SignIn(parts[0], false, command[6..], from)
-                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..], from, here: from == null || System.Net.IPAddress.IsLoopback(from))
+                    : command.StartsWith("register ") ? SignIn(parts[0], true, command[9..], from, here)
                     : passwords.Length == 2 ? ChangePassword(parts[0], passwords[0], passwords[1], from)
                     : await AnswerAsync(parts[0], command);
                 await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);

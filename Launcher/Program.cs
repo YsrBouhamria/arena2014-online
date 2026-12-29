@@ -1337,6 +1337,12 @@ internal sealed class MainForm : Form
                 : "Wrong password, or this name is someone else's on this server. Forgot it? Your friend can make you a new one: their Menu, \"New password for a friend\".");
             return false;
         }
+        // (no account to log in to, yet taken: one from before passwords, which only the host can give its first one)
+        if (!hosting && answer == "error: that name is taken")
+        {
+            Say("This name was used on this server before it had passwords. Your friend can give it one: their Menu, \"New password for a friend\". Or choose another name.");
+            return false;
+        }
         if (!answer.StartsWith("ok ")) { Say("Could not sign in: " + Problem(answer) + "."); return false; }
         credentials[ServerKey] = answer[3..].Trim();
         passBox.Box.Text = "";

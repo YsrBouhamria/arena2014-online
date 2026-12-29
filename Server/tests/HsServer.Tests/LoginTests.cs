@@ -20,7 +20,7 @@ public class LoginTests
             for (int i = 0; i < 300; i++) Log.Info("test", new string('x', 100)); // 40 KB (and whatever other tests log meanwhile)
             Log.Info("test", "the last line");
             Log.ToFile(null!);
-            Assert.InRange(new FileInfo(file).Length, 1, 4200);
+            Assert.InRange(new FileInfo(file).Length, 0, 4200); // (0: the last line filled it)
             Assert.InRange(new FileInfo(file + ".old").Length, 4000, 4200 + 4000); // (a line of another test may be long)
             Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(file)!).Length);
             Assert.Contains("the last line", File.ReadAllText(file) + File.ReadAllText(file + ".old"));
@@ -175,13 +175,13 @@ public class LoginTests
             // the same limit for someone on another PC, who comes in through the encrypted port with their real address
             now += TimeSpan.FromMinutes(11);
             var draft = new Admin.ArenaServer(null!, logins, 0);
-            string Knock(string line, string from)
+            string Knock(string line, string from, bool here = false)
             {
                 using var wire = new MemoryStream();
                 wire.Write(System.Text.Encoding.UTF8.GetBytes(line + "\n"));
                 long sent = wire.Position;
                 wire.Position = 0;
-                draft.ServeAsync(wire, IPAddress.Parse(from), CancellationToken.None).Wait();
+                draft.ServeAsync(wire, IPAddress.Parse(from), CancellationToken.None, here).Wait();
                 return System.Text.Encoding.UTF8.GetString(wire.ToArray()[(int)sent..]);
             }
             for (int i = 0; i < 42; i++)
@@ -199,8 +199,10 @@ public class LoginTests
             Assert.Equal("that name is taken", logins.Register("Oldie", "long-enough-1", IPAddress.Parse("203.0.113.50")));
             Assert.Equal("that name is taken", logins.Register("Oldie", "long-enough-1", IPAddress.Loopback)); // (as the web page asks)
             Assert.Equal("error: that name is taken", Knock("Oldie\tregister long-enough-1", "203.0.113.50"));
-            Assert.Equal("error: no account has that name", Knock("Oldie\tlogin long-enough-1", "127.0.0.1"));
-            Assert.StartsWith("ok Oldie.", Knock("Oldie\tregister long-enough-1", "127.0.0.1"));
+            // (nor through the encrypted port from this PC's own address: a forwarding program here would look like that)
+            Assert.Equal("error: that name is taken", Knock("Oldie\tregister long-enough-1", "127.0.0.1"));
+            Assert.Equal("error: no account has that name", Knock("Oldie\tlogin long-enough-1", "127.0.0.1", here: true));
+            Assert.StartsWith("ok Oldie.", Knock("Oldie\tregister long-enough-1", "127.0.0.1", here: true));
             Assert.NotNull(logins.Login("Oldie2", logins.Reset("Oldie2")!, out _));
 
             Assert.DoesNotContain("ann-password", File.ReadAllText(Path.Combine(dir, "ann", "auth.json")));

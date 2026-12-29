@@ -73,8 +73,8 @@ internal sealed class Logins(AccountStore accounts)
         Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32);
 
     /// <summary>Set the password of a name that has none yet: a new account, or (<paramref name="here"/>: asked on this PC's
-    /// draft port, so by whoever runs the server) one made before passwords existed. From anywhere else such an old account
-    /// would go to whoever asks first. Returns what is wrong, or null.</summary>
+    /// own draft port, so by whoever runs the server) one made before passwords existed. From anywhere else (the encrypted
+    /// port, the web page) such an old account would go to whoever asks first. Returns what is wrong, or null.</summary>
     public string Register(string name, string password, System.Net.IPAddress from = null, bool here = false)
     {
         name = (name ?? "").Trim();

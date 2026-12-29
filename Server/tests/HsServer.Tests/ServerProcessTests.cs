@@ -197,6 +197,9 @@ public class ServerProcessTests(ITestOutputHelper output)
         string post(string origin) => "arena1 web\nPOST /login HTTP/1.1\r\nHost: 127.0.0.1:1124\r\n" + origin + "Content-Length: 37\r\n\r\nname=Eve&password=long-enough-1&new=1";
         Assert.Contains("403", await Say(post("Origin: http://evil.example\r\n")));
         Assert.Contains("\r\n\r\nok Eve.", await Say(post("Origin: http://127.0.0.1:1124\r\n")));
+        // new accounts are limited per address on this port, also from this PC's own (Bob and Eve were the first two of five)
+        for (int i = 0; i < 3; i++) Assert.StartsWith("ok Fw", await Say($"arena1 draft\nFw{i}\tregister long-enough-1\n"));
+        Assert.StartsWith("error: too many new accounts", await Say("arena1 draft\nFw3\tregister long-enough-1\n"));
         string script = await Say("GET /mac?ABCDE HTTP/1.1\r\nHost: 192.168.1.20:1125\r\n\r\n");
         Assert.Contains("HOST=\"192.168.1.20\"", script);
         Assert.Contains($"PIN=\"{to.Pin}\"", script);
