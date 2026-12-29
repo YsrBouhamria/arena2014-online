@@ -1554,6 +1554,7 @@ internal sealed class MainForm : Form
 
     // ---------------------------------------------------------------- playing with a friend
 
+    private const string SignedOut = "You are signed out here. Menu, \"Host or join another game\", and type your password there.";
     private string note = "", lobbyNow = "";
     private DateTime noteUntil;
 
@@ -1575,7 +1576,7 @@ internal sealed class MainForm : Form
             string answer = await AskAsync(("lobby " + command).Trim());
             if (answer == "error: sign in first") // (the password was changed or made new somewhere else)
             {
-                Note("You are signed out here. Menu, \"Host or join another game\", and type your password there.");
+                Note(SignedOut);
                 return;
             }
             else if (answer.StartsWith("error:"))
@@ -1828,6 +1829,8 @@ internal sealed class MainForm : Form
         play.Enabled = false;
         try
         {
+            // (the game itself would only say "offline")
+            if (await AskAsync("status") == "error: sign in first") { Note(SignedOut); return; }
             await SetupGameAsync();
             string profile = Path.Combine(home, "profile-" + PlayerName);
             string appData = Path.Combine(profile, "Roaming"), localAppData = Path.Combine(profile, "Local");

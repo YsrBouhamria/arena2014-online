@@ -99,7 +99,8 @@ public class ServerProcessTests(ITestOutputHelper output)
             Ticket a = await annLobby.MatchedAsync(ct), b = await bobLobby.MatchedAsync(ct);
             Assert.Contains(" (rated)", server.Log);
             Assert.Equal(("127.0.0.1", server.GamePort), (a.Host, a.Port));
-            Assert.Equal((tunnel.Address, server.GamePort), (b.Host, b.Port)); // his own end of the tunnel
+            Assert.Equal((tunnel.Address, 3724), (b.Host, b.Port)); // his own end of the tunnel: the launcher's is always on 3724
+            b = b with { Port = server.GamePort }; // (this test's is not)
             int seatA = a.Handle < b.Handle ? 1 : 2; // (seat 1 gets the first handle)
 
             // both leave the first turn alone until its rope is there, then play some turns, then the server dies
@@ -122,7 +123,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             var offered = await again.UnfinishedAsync(ct);
             Assert.NotNull(offered);
             using (LobbyClient bobAgain = await LobbyClient.LogOnAsync(server.LobbyPort, bob, ct, tunnel.Address))
-                Assert.Equal(tunnel.Address, (await bobAgain.UnfinishedAsync(ct))!.Address);
+                Assert.True(await bobAgain.UnfinishedAsync(ct) is { Port: 3724 } his && his.Address == tunnel.Address);
             Assert.Equal((a.Handle, a.Password, server.GamePort), (offered.GameHandle, offered.AuroraPassword, offered.Port));
             Assert.Equal(PegasusShared.GameType.GT_RANKED, offered.GameType); // the queue's 30, in the client's own numbering
 
@@ -233,8 +234,9 @@ public class ServerProcessTests(ITestOutputHelper output)
         using LobbyClient a = await LobbyClient.LogOnAsync(at.LobbyPort, one, ct, tunnel.Address), b = await LobbyClient.LogOnAsync(at.LobbyPort, two, ct, tunnel.Address);
         await a.QueueAsync(ct);
         await b.QueueAsync(ct);
-        Ticket first = await a.MatchedAsync(ct) with { Port = at.GamePort }, second = await b.MatchedAsync(ct) with { Port = at.GamePort }; // (its own game port is another one)
-        Assert.Equal(tunnel.Address, first.Host);
+        Ticket first = await a.MatchedAsync(ct), second = await b.MatchedAsync(ct);
+        Assert.Equal((tunnel.Address, 3724), (first.Host, first.Port)); // where the launcher's end of the tunnel listens
+        (first, second) = (first with { Port = at.GamePort }, second with { Port = at.GamePort }); // (this test's end is elsewhere)
         int seat = first.Handle < second.Handle ? 1 : 2;
         bool[] won = await Task.WhenAll(PlayAsync(first, seat, ct), PlayAsync(second, 3 - seat, ct));
         Assert.NotEqual(won[0], won[1]);

@@ -89,7 +89,8 @@ internal sealed class LobbyServer(LobbyContext context, int port)
 
     /// <summary>One client, on this PC or through the encrypted port.</summary>
     /// <param name="gameHost">the address its game connection goes to: always one on the player's own PC (Net/SecureDoor.cs)</param>
-    internal async Task ServeAsync(Stream stream, string gameHost, CancellationToken ct)
+    /// <param name="gamePort">the port there, when it is not this server's own</param>
+    internal async Task ServeAsync(Stream stream, string gameHost, CancellationToken ct, int? gamePort = null)
     {
         string id = "c" + Interlocked.Increment(ref connections);
         try
@@ -102,7 +103,7 @@ internal sealed class LobbyServer(LobbyContext context, int port)
             }
             using var socket = accepted;
             Log.Info(id, "connected");
-            await new LobbySession(socket, context, id) { GameHost = gameHost, LogonTime = LogonTime }.RunAsync(ct);
+            await new LobbySession(socket, context, id) { GameHost = gameHost, GamePort = gamePort, LogonTime = LogonTime }.RunAsync(ct);
             Log.Info(id, "disconnected");
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or System.Net.WebSockets.WebSocketException or InvalidDataException)

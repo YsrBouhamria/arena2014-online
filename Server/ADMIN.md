@@ -50,7 +50,7 @@ Players are accounts: `default` is made at the first login; make, pick and remov
 | `account restore <name>` | Bring back a deleted account within its 24 hours |
 | `account info <name>` | = `show <name>` |
 | `account password <name>` | Sets a new random password and shows it (for a player who forgot theirs); their old sign-ins stop working |
-| `account ban <name>` / `account unban <name>` | Signs the player out and keeps them out / lets them in again. A match in progress is played to its end. By name only |
+| `account ban <name>` / `account unban <name>` | Signs the player out and keeps them out / lets them in again. Out of a match too: the opponent wins it after two minutes. By name only |
 
 Names: letters, digits, `-` and `_`, up to 24. The active account is in `Server/state/accounts/active.txt`; deleted ones wait in
 `Server/state/accounts-deleted/`.

@@ -321,7 +321,7 @@ internal static class Program
         if (DoorAddress != null)
         {
             var secure = new Net.SecureDoor(Path.Combine(StateDir(root), "door.pfx"), int.Parse(Option(args, "--door-port") ?? Net.SecureDoor.DefaultPort.ToString()));
-            secure.Services["lobby"] = (stream, _, host) => lobbyServer.ServeAsync(stream, host, cts.Token);
+            secure.Services["lobby"] = (stream, _, host) => lobbyServer.ServeAsync(stream, host, cts.Token, 3724); // (where the launcher's and a Mac's end of the tunnel listen, whatever --game-port is)
             secure.Services["game"] = (stream, _, _) => gameServer.ServeAsync(stream, cts.Token);
             secure.Services["draft"] = (stream, from, _) => arenaServer.ServeAsync(stream, from, cts.Token);
             secure.Services["web"] = (stream, from, _) => web.ServeAsync(stream, from, cts.Token);

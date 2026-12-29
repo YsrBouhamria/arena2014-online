@@ -240,7 +240,13 @@ refused) and its end; a backup, all data deleted, restored (same key, same runs,
 the files of the data and backups, but not of the admin commands (the admin port on 127.0.0.1 asks for no password: documented, not fixed);
 card pictures fetched and kept inside the locked-down service; the installer run again; the system restarted. Seen in the launcher: the first page in each way, with and without the button.
 Found there and fixed: an old invite in the clipboard moved an online player to "Join a friend" at each start.
-Not done: "Go online" and "Ladder" pressed, a ban of someone connected at that moment, another Linux than Ubuntu 24.04, a rented machine, more than two players at once, bans by address.
+Not done: another Linux than Ubuntu 24.04, a rented machine, more than two players at once, bans by address.
+
+Version 2.0.10 (2026-12-29), "Play online" used in the launcher itself, against the server on the test Linux with other ports than the usual:
+Play online, Go online, Start drafting, Invite a friend, Leave lobby, Ladder and PLAY pressed; Hearthstone 37.2.0.0 opened on the starting hand
+of a match against the computer. Found and fixed: a server started with another `--game-port` told players from elsewhere that port, which
+their end of the tunnel does not have, so no match opened (the usual port was never affected); PLAY of someone banned or with a new password
+opened a game that only said "offline". A ban takes a player out of a running match at once; the text said otherwise.
 
 ## 5. Only a person can test
 

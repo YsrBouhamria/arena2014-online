@@ -149,9 +149,9 @@ Lobbies, ratings, timers, restarts, ports and every option in detail: [ARENA2014
 |---|---|
 | Accounts, lobbies, drafts, the encrypted port, and a whole match between two test players over it | Automatic tests, on one PC |
 | The launcher's pages | Clicked through on one PC with Windows 11 |
-| A match in Hearthstone itself | With earlier versions, not since 2.0.4 |
+| A match in Hearthstone itself | Two players: with earlier versions, not since 2.0.4. Against the computer: started with 2.0.10, not played through |
 | The server on Linux: installing, updating, a crash, a ban, a backup put back, and a whole match with two test players from Windows | On Ubuntu 24.04 inside Windows ([how](ARENA2014.md)) |
-| "Play online" in the launcher | The page looked at; the button not pressed yet |
+| "Play online" in the launcher | Pressed through on one PC, up to the starting hand of a match against the computer (2.0.10) |
 | Two PCs, hosting over the internet, a rented server, a real Mac | **Not yet** |
 
 What is open, and what only a person can test: [AUDIT.md](AUDIT.md).

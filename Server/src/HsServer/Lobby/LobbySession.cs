@@ -25,12 +25,14 @@ internal sealed class LobbySession
     private readonly string id;
     /// <summary>The address this client is told to connect its game to (LobbyServer.ServeAsync).</summary>
     public string GameHost = "127.0.0.1";
+    /// <summary>The port there; null = the server's own.</summary>
+    public int? GamePort;
     /// <summary>The client is still connected.</summary>
     public bool Open => socket.State == WebSocketState.Open;
     private PegasusShared.GameConnectionInfo Unfinished()
     {
         var game = context.Matchmaker.Unfinished(player);
-        if (game != null) game.Address = GameHost;
+        if (game != null) { game.Address = GameHost; game.Port = GamePort ?? game.Port; }
         return game;
     }
     private readonly SemaphoreSlim sendLock = new(1, 1);

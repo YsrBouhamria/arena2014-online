@@ -254,7 +254,7 @@ internal sealed class AdminCommands(ServerData data)
                 if (!store.Logins.Ban(Arg(1), verb == "ban")) return Error($"no account named {Arg(1)} on this server");
                 if (verb == "unban") return new Result(true, $"{Arg(1)} may sign in again");
                 Game.ArenaLobbies.Shared.Leave(store.Get(Arg(1)).Name);
-                return new Result(true, $"{Arg(1)} is banned{(await store.Get(Arg(1)).DisconnectAsync() > 0 ? " and was signed out" : "")} (a match in progress is played to its end)");
+                return new Result(true, $"{Arg(1)} is banned{(await store.Get(Arg(1)).DisconnectAsync() > 0 ? " and was signed out, also of a match (the opponent wins it after two minutes)" : "")}");
             case "password" when Arg(1) != null:
                 return store.Logins.Reset(Arg(1)) is string password
                     ? new Result(true, $"{Arg(1)}'s new password: {password}\n(where they were signed in they sign in again; they can change it in the launcher)")

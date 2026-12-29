@@ -213,7 +213,7 @@ internal sealed class Matchmaker(
 
     private async Task SendResultAsync(LobbySession session, RequestId requestId, GameAllocation game)
     {
-        var connect = new ConnectInfo { Address = new Blizzard.GameService.Protocol.Address { Address_ = session.GameHost, Port = (uint)gamePort } };
+        var connect = new ConnectInfo { Address = new Blizzard.GameService.Protocol.Address { Address_ = session.GameHost, Port = (uint)(session.GamePort ?? gamePort) } };
         connect.Attributes.Add(Attr("token", game.Password));
         connect.Attributes.Add(Attr("version", "hsserver"));
         connect.Attributes.Add(Attr("game", game.GameHandle));
