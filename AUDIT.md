@@ -48,8 +48,8 @@ switches the mode during a connect (3.5), a missing mod loader is put back (3.2)
 
 How each was checked is in brackets. The whole suite is as before (805 pass; the same 72 need the upstream recordings).
 On 2026-12-28 the real game was started against the new server on this PC: it signed in, was matched with the computer and
-took the longer seat password, with no error in the log. The new launcher was not clicked through, nothing was tried from
-a second PC, and the home-network test has not been run again since item 7.
+took the longer seat password, with no error in the log. The 2.0.1 launcher hosted once in its own window (item 4).
+Nothing was tried from a second PC, and the home-network test has not been run again since item 7.
 
 1. **An account without a password no longer goes to whoever registers its name first.** Its first password is set only on
    this PC's draft port (so by the host, in the launcher) or by the admin's reset, which now works for such an account
@@ -73,7 +73,9 @@ a second PC, and the home-network test has not been run again since item 7.
    error cannot be caused on demand here, so this one is not run.]
 4. **The server ends with the launcher, however the launcher ends** (`Launcher/Job.cs`, a Windows job object), and a newer
    exe stops an older one's server before unpacking over it. [`FirewallTests`: a process in the job ends when the job's
-   handle closes. Not seen with the real launcher: that needs a click on its window.]
+   handle closes. And with the real 2.0.1 launcher on a test profile: an older server was running from the same folder, Host
+   stopped it, unpacked over it and started its own; the launcher was then killed, and its server was gone 0.1 s later
+   with no port left open.]
 5. **The administrator step takes any path.** The path goes into the script as base64, so no kind of quote in it can end
    up as code. [`FirewallTests`: PowerShell's own parser finds no error and gives back a path with `’`, `'`, `“` and `$(...)` unchanged.]
 6. **A game seat is guarded by 16 random bytes.** [`PvpTimerTests`, `ServerProcessTests`; a real game client took the longer one: see above.]
