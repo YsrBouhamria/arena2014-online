@@ -248,6 +248,13 @@ of a match against the computer. Found and fixed: a server started with another 
 their end of the tunnel does not have, so no match opened (the usual port was never affected); PLAY of someone banned or with a new password
 opened a game that only said "offline". A ban takes a player out of a running match at once; the text said otherwise.
 
+Version 2.0.11 (2026-12-29), a rented machine (6 cores, 12 GB, Ubuntu 24.04): installed with `Server/linux/install.sh`, comes back after a reboot,
+a whole match by two test players over the internet through the encrypted port. Load, from one PC through SSH to the inner ports (the encrypted
+port allows 40 connections an address): 100 players with a move a second, 95% answered in 141 ms; 240 players with five moves a second, 95% in
+114 ms, no errors, two of six cores and 640 MB at most. Getting in is slower: about 10 new accounts or 7 whole automatic drafts a second (one
+after the other, on purpose for passwords); more at once than that wait. `Many_players_at_once` in the tests does this again.
+Found and fixed: a new draft waited without end for a connected game that had frozen or lost its network; now three seconds.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

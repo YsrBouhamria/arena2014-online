@@ -86,7 +86,9 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.StartsWith("ok ", bob);
             bob = bob[3..].Trim();
             foreach (string dead in new[] { "Bob", bob1, renewed[3..].Trim(), bob2[3..].Trim() }) Assert.Equal("error: sign in first", await server.AskAsync(dead, "status", tunnel.Address));
-            foreach (string who in new[] { ann, bob }) Assert.Contains("deck ready", await server.AskAsync(who, "auto"));
+            // (the first draft makes a connected game sign in again: one that says nothing any more does not hold it up)
+            using (await LobbyClient.LogOnAsync(server.LobbyPort, ann, ct))
+                foreach (string who in new[] { ann, bob }) Assert.Contains("deck ready", await server.AskAsync(who, "auto").WaitAsync(TimeSpan.FromSeconds(20)));
 
             // the lobby: a bare name is refused, a credential gets in
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => LobbyClient.LogOnAsync(server.LobbyPort, "Ann", ct));
@@ -244,11 +246,65 @@ public class ServerProcessTests(ITestOutputHelper output)
         Assert.Contains("no rated games", await at.AskAsync(one, "rating", tunnel.Address));
     }
 
+    /// <summary>ARENA2014_STRESS=lobbyport,gameport,draftport,players,think,seconds: that many players at once on a running server's inner
+    /// ports (ssh -L brings them here; the encrypted port allows 40 connections an address), in pairs, one match after the other,
+    /// with "think" ms before each move. Leaves its accounts there: back the server up before, restore after. Without it: nothing.</summary>
+    [Fact]
+    public async Task Many_players_at_once()
+    {
+        if (Environment.GetEnvironmentVariable("ARENA2014_STRESS") is not { Length: > 0 } text) return;
+        int[] n = text.Split(',').Select(int.Parse).ToArray();
+        var at = new Server { LobbyPort = n[0], GamePort = n[1], DraftPort = n[2] };
+        var lag = new System.Collections.Concurrent.ConcurrentBag<double>();
+        var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
+        int ended = 0, ready = 0;
+        string run = Guid.NewGuid().ToString("N")[..6];
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(110));
+        CancellationToken ct = end.Token;
+        async Task DeckAsync(string who)
+        {
+            for (int i = 0; i < 3; i++) if ((await at.AskAsync(who, i == 1 ? "start" : "auto")).Contains("deck ready")) return;
+            throw new InvalidOperationException("no deck");
+        }
+        async Task PairAsync(int pair)
+        {
+            try
+            {
+                string one = await at.SignUpAsync($"test-{run}-{pair}a"), two = await at.SignUpAsync($"test-{run}-{pair}b");
+                string code = (await at.AskAsync(one, "lobby create")).Split(' ', ':')[1];
+                await at.AskAsync(two, "lobby join " + code);
+                if (Interlocked.Increment(ref ready) == n[3] / 2) end.CancelAfter(TimeSpan.FromSeconds(n[5]));
+                while (true)
+                {
+                    await DeckAsync(one);
+                    await DeckAsync(two);
+                    using LobbyClient a = await LobbyClient.LogOnAsync(at.LobbyPort, one, ct), b = await LobbyClient.LogOnAsync(at.LobbyPort, two, ct);
+                    await a.QueueAsync(ct);
+                    await b.QueueAsync(ct);
+                    Ticket first = await a.MatchedAsync(ct) with { Host = "127.0.0.1", Port = n[1] }, second = await b.MatchedAsync(ct) with { Host = "127.0.0.1", Port = n[1] };
+                    int seat = first.Handle < second.Handle ? 1 : 2;
+                    await Task.WhenAll(PlayAsync(first, seat, ct, think: n[4], lag: lag), PlayAsync(second, 3 - seat, ct, think: n[4], lag: lag));
+                    Interlocked.Increment(ref ended);
+                    await Task.Delay(500, ct); // (the result is written)
+                }
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
+            catch (Exception e) { errors.Add(e.GetType().Name + ": " + e.Message.Split('\n')[0]); }
+        }
+        await Task.WhenAll(Enumerable.Range(0, n[3] / 2).Select(async i => { await Task.Delay(i * 40); await PairAsync(i); }));
+        double[] ms = lag.Order().ToArray();
+        string Part(double p) => ms.Length == 0 ? "-" : $"{ms[(int)((ms.Length - 1) * p)]:0} ms";
+        output.WriteLine($"{n[3]} players ({ready * 2} in): {ended} matches ended, {ms.Length} moves, answer half {Part(.5)}, 95% {Part(.95)}, 99% {Part(.99)}, worst {Part(1)}, errors {errors.Count}");
+        foreach (var g in errors.GroupBy(e => e)) output.WriteLine($"{g.Count()} x {g.Key}");
+        Assert.Empty(errors);
+        Assert.Equal(n[3] / 2, ready);
+    }
+
     /// <summary>What the matchmaker tells a client about its game.</summary>
     private sealed record Ticket(string Host, int Port, int Handle, int ClientHandle, string Password);
 
     // A game client that plays the last thing it can each time it is asked. True = won.
-    private static async Task<bool> PlayAsync(Ticket game, int me, CancellationToken ct, bool waitForRope = false, Action? asked = null)
+    private static async Task<bool> PlayAsync(Ticket game, int me, CancellationToken ct, bool waitForRope = false, Action? asked = null, int think = 0, System.Collections.Concurrent.ConcurrentBag<double>? lag = null)
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(game.Host, game.Port, ct);
@@ -258,9 +314,12 @@ public class ServerProcessTests(ITestOutputHelper output)
         await Write(s, new GetGameState());
         bool moved = true, rope = !waitForRope;
         AllOptions? held = null;
+        long sent = 0;
         while (true)
         {
             IProtoBuf packet = await Read(s, ct);
+            if (sent != 0) lag?.Add(System.Diagnostics.Stopwatch.GetElapsedTime(sent).TotalMilliseconds);
+            sent = 0;
             if (packet is PowerHistory history)
             {
                 moved = true;
@@ -292,6 +351,8 @@ public class ServerProcessTests(ITestOutputHelper output)
             int index = moved ? Math.Max(0, options.Options.FindLastIndex(o => o.Type_ == Option.Type.POWER && o.MainOption.PlayError == 0)) : 0, target = 0;
             if (index > 0 && options.Options[index].MainOption.Targets is { Count: > 0 } targets) target = (targets.LastOrDefault(t => t.PlayError == 0) ?? targets.Last()).Id;
             moved = false;
+            if (think > 0) await Task.Delay(Random.Shared.Next(think / 2, think * 3 / 2), ct);
+            sent = System.Diagnostics.Stopwatch.GetTimestamp();
             await Write(s, new ChooseOption { Id = options.Id, Index = index, Target = target, SubOption = -1, Position = 0 });
         }
     }

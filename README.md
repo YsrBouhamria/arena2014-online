@@ -152,7 +152,8 @@ Lobbies, ratings, timers, restarts, ports and every option in detail: [ARENA2014
 | A match in Hearthstone itself | Two players: with earlier versions, not since 2.0.4. Against the computer: started with 2.0.10, not played through |
 | The server on Linux: installing, updating, a crash, a ban, a backup put back, and a whole match with two test players from Windows | On Ubuntu 24.04 inside Windows ([how](ARENA2014.md)) |
 | "Play online" in the launcher | Pressed through on one PC, up to the starting hand of a match against the computer (2.0.10) |
-| Two PCs, hosting over the internet, a rented server, a real Mac | **Not yet** |
+| A rented Linux server: a whole match over the internet, and 240 simulated players at once | With test players (2.0.11), not yet with Hearthstone itself |
+| Two PCs, hosting over the internet from home, a real Mac | **Not yet** |
 
 What is open, and what only a person can test: [AUDIT.md](AUDIT.md).
 

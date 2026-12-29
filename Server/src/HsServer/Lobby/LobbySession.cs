@@ -65,9 +65,12 @@ internal sealed class LobbySession
         try
         {
             if (socket.State == WebSocketState.Open)
-                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "account change", CancellationToken.None);
+            {
+                using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(3)); // (a game that froze or lost its network never answers)
+                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "account change", patience.Token);
+            }
         }
-        catch (Exception e) when (e is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception e) when (e is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
             socket.Abort();
         }
