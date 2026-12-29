@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Puts the website (this page, the launcher, its source) on the server's machine. Again after every Launcher/package.sh.
-# usage: Server/linux/site/publish.sh SSH-NAME SITE-NAME     SITE-NAME = a domain that points there; without one,
-#        1-2-3-4.sslip.io works for the address 1.2.3.4 (Caddy gets the certificate for it by itself)
+# usage: Server/linux/site/publish.sh SSH-NAME SITE-NAME [OLD-NAME...]     SITE-NAME = a domain that points there; without one,
+#        1-2-3-4.sslip.io works for the address 1.2.3.4 (Caddy gets the certificates by itself). Old names lead to the site.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-[ $# = 2 ] || { sed -n 2,5p "$0"; exit 1; }
-[[ "$2" =~ ^[a-z0-9.-]+$ ]] || { echo "Not a site name: $2"; exit 1; }
+[ $# -ge 2 ] || { sed -n 2,5p "$0"; exit 1; }
+for name in "${@:2}"; do [[ "$name" =~ ^[a-z0-9.-]+$ ]] || { echo "Not a site name: $name"; exit 1; }; done
 exe=Arena2014-build/Arena2014.exe
 [ -s Launcher/online.txt ] && [ "$exe" -nt Launcher/online.txt ] || { echo "Launcher/online.txt first, then Launcher/package.sh"; exit 1; }
-address="$(sed -E 's#^arena2014://([^:]+):.*#\1#' Launcher/online.txt | tr -d '\r\n')"
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 cp "$exe" "$out/Arena2014.exe"; cp Server/source.zip "$out/source.zip"
 version="$(sed -nE 's#.*<Version>(.*)</Version>.*#\1#p' Server/Version.props)"
@@ -31,10 +30,11 @@ $2 {
 	}
 	file_server
 }
-http://$address {
+http:// {
 	redir https://$2{uri}
 }
 EOF
+for old in "${@:3}"; do printf '%s {\n\tredir https://%s{uri}\n}\n' "$old" "$2" >> "$out/Caddyfile"; done
 ssh "$1" 'rm -rf /root/site && mkdir /root/site'
 scp -q "$out"/* "$1:/root/site/"
 ssh "$1" 'set -e
