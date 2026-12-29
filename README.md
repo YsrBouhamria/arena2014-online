@@ -10,7 +10,8 @@ It is a fork of [OpenHS-Server](https://github.com/Renovice/OpenHS-Server), a co
 two-player matches and the Windows launcher are this fork's; the server and its rules engine are the original project's.
 
 > Hearthstone is © Blizzard Entertainment. This project is not affiliated with or endorsed by Blizzard.
-> No game files or card data are included: they are copied from **your own** Hearthstone install. The cards in the pictures on this page are Blizzard's.
+> No program files, pictures or sounds of the game are included: they are copied from **your own** Hearthstone install. The rules engine
+> comes with a list of the cards (names, texts, numbers), as in the original project. The cards in the pictures on this page are Blizzard's.
 > Mods are against Blizzard's terms of service. This one goes into a separate copy of the game; your real install is not changed.
 
 **On this page:** [What you need](#what-you-need) · [Host a game](#host-a-game) · [Play online](#play-online) · [Join a friend](#join-a-friend) ·
@@ -27,8 +28,8 @@ two-player matches and the Windows launcher are this fork's; the server and its 
 | **Windows** | 64-bit, and the same `Arena2014.exe` on both PCs. It needs nothing else: the server and .NET are inside |
 | **A Mac** | Can join, not host. See [On a Mac](#on-a-mac) |
 
-There is no download page. `Arena2014.exe` is built from this repository ([Build it yourself](#build-it-yourself)) and can then be
-passed on as that one file. It is not signed, so Windows SmartScreen may warn at the first start.
+Download `Arena2014.exe` from [the latest release](../../releases/latest) or from [arena2014.top](https://arena2014.top), or
+[build it yourself](#build-it-yourself). It is one file. It is not signed, so Windows SmartScreen may warn at the first start.
 
 ## Host a game
 
@@ -52,9 +53,9 @@ Keep the launcher open while you play: the server ends with it.
 
 ## Play online
 
-A copy of the launcher that was built for a public server has a third button, **Play online**: type a name and a password, press **Go online**,
-draft and press **PLAY**. You get a player whose wins and losses in this run, and rating, are close to yours. The button is only in a launcher built for such a server.
-How to run one: [ARENA2014.md](ARENA2014.md).
+The downloaded launcher has a third button, **Play online**, for the public server: type a name and a password, press **Go online**,
+draft and press **PLAY**. You get a player whose wins and losses in this run, and rating, are close to yours. A launcher you build yourself has no such button
+until you give it a server. How to run one: [ARENA2014.md](ARENA2014.md).
 
 ## Join a friend
 
