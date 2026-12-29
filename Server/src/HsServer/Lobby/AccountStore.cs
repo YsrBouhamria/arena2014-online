@@ -213,7 +213,11 @@ internal sealed class AccountStore
         {
             loaded.Remove(name);
             string dir = Path.Combine(root, name.ToLowerInvariant());
-            if (now) Directory.Delete(dir, recursive: true);
+            if (now)
+            {
+                Directory.Delete(dir, recursive: true);
+                ArenaDrafts.Shared?.Forget(name);
+            }
             else
             {
                 Directory.CreateDirectory(DeletedRoot);
@@ -367,6 +371,12 @@ internal sealed class AccountStore
 /// <summary>Writing server state files safely.</summary>
 internal static class StateFiles
 {
+    /// <summary>An account's file: not written when its folder is gone (deleted while its last match was still running).</summary>
+    public static void WriteKept(string path, byte[] bytes)
+    {
+        if (Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(path)))) WriteAtomic(path, bytes);
+    }
+
     /// <summary>Write to a temp file, then replace the target in one step; OneDrive can lock a file for a moment, so a
     /// failed replace is retried a few times.</summary>
     public static void WriteAtomic(string path, byte[] bytes)

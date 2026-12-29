@@ -104,6 +104,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         // the rated hook the matchmaker sets for an open-queue game (Lobby/Ratings.cs)
         string root = Path.Combine(Path.GetTempPath(), "hs-ratings-" + Guid.NewGuid().ToString("N"));
         var ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null));
+        foreach (string name in new[] { "ann", "bob" }) Directory.CreateDirectory(Path.Combine(root, name)); // (only accounts are rated)
         pvp.Result = ratings.Rated("Ann", "Bob", rated: true);
         var reported = new TaskCompletionSource(); // the clients see the end before the server has finished reporting it
         pvp.Release = () => reported.TrySetResult();
@@ -140,6 +141,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
     {
         string root = Path.Combine(Path.GetTempPath(), "hs-ratings-" + Guid.NewGuid().ToString("N"));
         var ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null));
+        foreach (string name in new[] { "ann", "bob", "cid" }) Directory.CreateDirectory(Path.Combine(root, name)); // (only accounts are rated)
         Assert.Null(ratings.Rated("Ann", "Bob", rated: false));  // a friendly lobby
         Assert.Null(ratings.Rated("Ann", "ann", rated: true));   // one account on two devices
         Assert.Null(ratings.Rated("Ann", null, rated: true));

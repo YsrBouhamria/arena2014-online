@@ -51,6 +51,7 @@ internal sealed class Ratings(AccountStore accounts)
             if (scoreA == 1) ea.Wins++; else if (scoreA == 0) eb.Wins++;
             foreach (Entry e in new[] { ea, eb })
             {
+                if (!accounts.Exists(e.Name)) continue; // (deleted while the match was running)
                 Directory.CreateDirectory(Path.GetDirectoryName(File(e.Name))!);
                 System.IO.File.WriteAllText(File(e.Name), JsonSerializer.Serialize(e));
             }

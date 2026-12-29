@@ -255,6 +255,11 @@ port allows 40 connections an address): 100 players with a move a second, 95% an
 after the other, on purpose for passwords); more at once than that wait. `Many_players_at_once` in the tests does this again.
 Found and fixed: a new draft waited without end for a connected game that had frozen or lost its network; now three seconds.
 
+Version 2.0.12 (2026-12-29): the server has a domain, and the launcher and the website use it; the downloaded launcher signed in and got real
+Hearthstone into a match by that name. Found and fixed on the way: an account deleted while its last match was still running came back when
+the match ended (without a password, so nobody could sign in to it, but its name was taken for good), and a deleted player's draft stayed for
+whoever took the name next.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

@@ -84,6 +84,7 @@ internal sealed class Logins(AccountStore accounts)
         {
             if (Load(name) != null || !here && accounts.Exists(name)) return "that name is taken"; // (Exists first: Get makes the folder)
             if (TooMany(registered, from, AccountsPerHour, TimeSpan.FromHours(1))) return "too many new accounts from your address: try again in an hour";
+            if (!accounts.Exists(name)) ArenaDrafts.Shared?.Forget(name);
             accounts.Get(name);
             Store(name, password);
             Count(registered, from);

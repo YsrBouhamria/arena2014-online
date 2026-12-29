@@ -72,6 +72,17 @@ internal sealed class ArenaDrafts(string stateDir)
         File.WriteAllText(FileOf(key), JsonSerializer.Serialize(run));
     }
 
+    /// <summary>The account is gone, or its name is taken anew: so is its run.</summary>
+    public void Forget(string name)
+    {
+        lock (gate)
+        {
+            if (!Directory.Exists(stateDir)) return;
+            foreach (string file in Directory.GetFiles(stateDir, name + ".json", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }))
+                Save(Path.GetFileNameWithoutExtension(file), null);
+        }
+    }
+
     /// <summary>A new run: three heroes to choose from.</summary>
     private Run NewRun() => new()
     {

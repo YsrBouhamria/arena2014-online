@@ -94,6 +94,30 @@ public class AccountCommandTests
     }
 
     [Fact]
+    public void A_match_that_ends_after_the_delete_does_not_bring_the_account_back()
+    {
+        var store = Store(out string dir);
+        try
+        {
+            PlayerAccount bob = store.Create("Bob");
+            store.Create("Ann");
+            store.Delete("Bob", now: true);
+            bob.SaveData.Save(); // (as the running match does when it ends)
+            store.Ratings.Record("Bob", "Ann", 0);
+            Assert.False(store.Exists("Bob"));
+            Assert.Equal(1, store.Ratings.Of("Ann").Wins);
+
+            // and whoever takes the name next does not get the old deck
+            string runs = Path.Combine(dir, "arena");
+            Directory.CreateDirectory(runs);
+            foreach (string name in new[] { "Bob", "Bobby" }) File.WriteAllText(Path.Combine(runs, name + ".json"), "{}");
+            new ArenaDrafts(runs).Forget("bob");
+            Assert.Equal("Bobby.json", Path.GetFileName(Directory.GetFiles(runs).Single()));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Delete_now_is_permanent_and_default_is_protected()
     {
         var store = Store(out string dir);

@@ -238,7 +238,7 @@ internal sealed class CollectionStore
     private void Save()
     {
         if (path == null) return;
-        StateFiles.WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(state));
+        StateFiles.WriteKept(path, JsonSerializer.SerializeToUtf8Bytes(state));
     }
 
     /// <summary>A new player's collection: the recorded one (the reference session's 713/714), versions included.</summary>

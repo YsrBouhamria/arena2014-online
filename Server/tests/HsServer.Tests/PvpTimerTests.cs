@@ -143,6 +143,7 @@ public class PvpTimerTests(ITestOutputHelper output)
         pvp.Finished[1] = o => { won[1] = o.Won; return Task.CompletedTask; };
         string root = Path.Combine(Path.GetTempPath(), "hs-timer-" + Guid.NewGuid().ToString("N"));
         var ratings = new HsServer.Lobby.Ratings(new HsServer.Lobby.AccountStore(root, new HsServer.Lobby.RecordedAccount(), null, null));
+        foreach (string name in new[] { "ann", "bob" }) Directory.CreateDirectory(Path.Combine(root, name)); // (only accounts are rated)
         pvp.Result = ratings.Rated("Ann", "Bob", rated: true);
         var reported = new TaskCompletionSource();
         pvp.Release = () => reported.TrySetResult();

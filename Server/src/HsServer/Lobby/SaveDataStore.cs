@@ -42,7 +42,7 @@ internal sealed class SaveDataStore
             foreach (long key in keys.Keys.OrderBy(k => k)) all.Data.Add(KeyUpdate(key));
             bytes = PegasusPackets.Serialize(all);
         }
-        StateFiles.WriteAtomic(FilePath, bytes);
+        StateFiles.WriteKept(FilePath, bytes);
     }
 
     public void Seed(IEnumerable<byte[]> recordedResponses)

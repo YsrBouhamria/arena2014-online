@@ -257,7 +257,7 @@ internal sealed class DeckStore
     {
         if (statePath == null) return;
         var state = new SecondaryClientState { Decks = decks.Select(Copy).ToList(), DeckContents = contents.Values.Select(Copy).ToList() };
-        StateFiles.WriteAtomic(statePath, PegasusPackets.Serialize(state));
+        StateFiles.WriteKept(statePath, PegasusPackets.Serialize(state));
     }
 
     private static DBAction DbAction(DatabaseAction action, DatabaseResult result, long deck) =>
