@@ -3,6 +3,11 @@ using HsServer.Lobby;
 
 namespace HsServer.Tests;
 
+// Program.DoorAddress is one for the process (it turns sign-in on for every server): the classes that change it or need it unset
+// run after all the others, not beside them (LobbyReplayTests logs in with a bare name).
+[CollectionDefinition("bind address", DisableParallelization = true)]
+public class BindAddressCollection;
+
 /// <summary>Accounts with a password (Lobby/Logins.cs): who gets in at the lobby logon, and who doesn't.</summary>
 [Collection("bind address")] // changes Program.DoorAddress
 public class LoginTests
