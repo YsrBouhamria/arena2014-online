@@ -90,7 +90,8 @@ memory at most on two cores.
 2. On the machine: `tar -xzf arena-server-linux.tar.gz && sudo bash arena-server/install.sh ADDRESS`, with its public IP address.
    It gets .NET from Microsoft, starts the server (also after a reboot or a crash; matches go on, as above) and prints its invite. The same
    line again updates it. TCP 1125 must be open in the provider's firewall, if it has one.
-3. Put the invite into `Launcher/online.txt` (not in git) and run `Launcher/package.sh`. That program has a third button, **Play online**;
+3. Put the invite into `Launcher/online.txt` (not in git) and run `Launcher/package.sh`. With a domain: the invite with the domain's name
+   first, and the one with the number on a second line, for networks that do not know the name. That program has a third button, **Play online**;
    without the file there is none. A host name of yours in place of the number lets the machine move later without a new program.
    To try a server first, start the launcher with `ARENA2014_ONLINE=<invite>`.
 
@@ -105,7 +106,7 @@ every invite is worth nothing**, and whoever has it can pose as your server.
 The server's log: `journalctl -u arena2014`.
 
 A page that tells people how to play, with the download: `Server/linux/site/publish.sh SSH-NAME SITE-NAME [OLD-NAME...]` (Caddy, HTTPS by itself, ports 80 and
-443; again after every `Launcher/package.sh`).
+443). The download itself is the file of the GitHub release `vVERSION`: first `Launcher/package.sh`, then `gh release create`, then this.
 
 After a Hearthstone update: export the card data of the new version, then `Server/linux/package.sh` and the install line again, or players
 with the updated game do not match the server.

@@ -59,10 +59,16 @@ internal sealed class Tunnel : IDisposable
 
     private Tunnel(Invite to) => this.to = to;
 
-    /// <summary>Checks that the host answers with the invite's key, then listens.</summary>
-    public static async Task<Tunnel> OpenAsync(Invite to, params (int Port, string Service)[] ports)
+    /// <summary>Checks that the host answers with the invite's key, then listens. <paramref name="spare"/> (or null): another address
+    /// of the same server, for a network that does not know its name, or blocks it.</summary>
+    public static async Task<Tunnel> OpenAsync(Invite to, Invite spare, params (int Port, string Service)[] ports)
     {
-        (await ConnectAsync(to, CancellationToken.None)).Dispose();
+        try { (await ConnectAsync(to, CancellationToken.None)).Dispose(); }
+        catch (InvalidOperationException) when (spare != null && spare.Key == to.Key && spare.Host != to.Host)
+        {
+            to = spare;
+            (await ConnectAsync(to, CancellationToken.None)).Dispose();
+        }
         for (int last = 2; last < 30; last++)
         {
             var tunnel = new Tunnel(to) { Address = "127.0.0." + last };

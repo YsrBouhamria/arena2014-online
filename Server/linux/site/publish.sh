@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Puts the website (this page, the launcher, its source) on the server's machine. Again after every Launcher/package.sh.
+# Puts the website (this page, the source) on the server's machine. The launcher comes from the GitHub release of this version, which
+# has to be there first: Launcher/package.sh, gh release create vVERSION Arena2014-build/Arena2014.exe, then this.
 # usage: Server/linux/site/publish.sh SSH-NAME SITE-NAME [OLD-NAME...]     SITE-NAME = a domain that points there; without one,
 #        1-2-3-4.sslip.io works for the address 1.2.3.4 (Caddy gets the certificates by itself). Old names lead to the site.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-[ $# -ge 2 ] || { sed -n 2,5p "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n 2,6p "$0"; exit 1; }
 for name in "${@:2}"; do [[ "$name" =~ ^[a-z0-9.-]+$ ]] || { echo "Not a site name: $name"; exit 1; }; done
 exe=Arena2014-build/Arena2014.exe
 [ -s Launcher/online.txt ] && [ "$exe" -nt Launcher/online.txt ] || { echo "Launcher/online.txt first, then Launcher/package.sh"; exit 1; }
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
-cp "$exe" "$out/Arena2014.exe"; cp Server/source.zip "$out/source.zip"
+cp Server/source.zip "$out/source.zip"
 version="$(sed -nE 's#.*<Version>(.*)</Version>.*#\1#p' Server/Version.props)"
 game="$(ls -d Server/data/dbf-* | sed -E 's#.*/dbf-([0-9.]+).*#\1#' | sort -V | tail -1)"
 sha="$(sha256sum "$exe" | cut -d' ' -f1)"
-sed -e "s/{{VERSION}}/$version/; s/{{GAME}}/$game/; s/{{SHA}}/$sha/; s/{{SIZE}}/$(( $(stat -c %s "$exe") / 1000000 ))/" Server/linux/site/index.html > "$out/index.html"
+repo="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
+link="https://github.com/$repo/releases/download/v$version/Arena2014.exe"
+[ "$(curl -sfL "$link" | sha256sum | cut -d' ' -f1)" = "$sha" ] || { echo "The release v$version does not have this Arena2014.exe: $link"; exit 1; }
+sed -e "s#{{EXE}}#$link#; s/{{VERSION}}/$version/; s/{{GAME}}/$game/; s/{{SHA}}/$sha/; s/{{SIZE}}/$(( $(stat -c %s "$exe") / 1000000 ))/" Server/linux/site/index.html > "$out/index.html"
 cat > "$out/Caddyfile" <<EOF
 {
 	admin off
@@ -31,6 +35,7 @@ $2 {
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
+	redir /Arena2014.exe $link
 	file_server
 }
 http:// {

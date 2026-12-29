@@ -492,7 +492,9 @@ internal sealed class MainForm : Form
 
     /// <summary>The public server that "Play online" joins, as an invite: Launcher/online.txt when this program was built
     /// (ARENA2014_ONLINE instead, to try one). Null: there is none, and no such button.</summary>
-    private static readonly Invite Online = Invite.Parse(Environment.GetEnvironmentVariable("ARENA2014_ONLINE") ?? BuiltIn("online.txt")) is { } i ? i with { Lobby = "" } : null;
+    private static readonly string OnlineText = Environment.GetEnvironmentVariable("ARENA2014_ONLINE") ?? BuiltIn("online.txt") ?? "";
+    private static readonly Invite Online = Invite.Parse(OnlineText) is { } i ? i with { Lobby = "" } : null;
+    private static readonly Invite OnlineSpare = Invite.Parse(OnlineText.Trim().Split('\n')[^1]); // (a second line: the same server by its number)
     private bool OnPublic => !hosting && joined != null && joined.Key == Online?.Key; // (also by a friend's invite to it)
     private static string BuiltIn(string name)
     {
@@ -1102,7 +1104,7 @@ internal sealed class MainForm : Form
             else
             {
                 Say("Connecting...");
-                tunnel = await Tunnel.OpenAsync(to, Tunnel.Usual); // (before the long part: a dead invite shows at once)
+                tunnel = await Tunnel.OpenAsync(to, OnlineSpare, Tunnel.Usual); // (before the long part: a dead invite shows at once)
                 joined = to;
                 draftHost = tunnel.Address;
                 await StopHostingAsync();

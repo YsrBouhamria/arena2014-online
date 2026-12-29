@@ -263,6 +263,9 @@ whoever took the name next.
 Version 2.0.13 (2026-12-29): the open queue matches by the run's wins and losses together with the rating (four players on a real server process:
 2-0 got 2-0, 0-0 got 1-0). The delete of 2.0.12 was tried on the rented server: a player deleted during a match was still gone after it ended.
 
+Version 2.0.14 (2026-12-29): a PC on another network could not look up the server's name (hours old then). The launcher now tries the server's
+number when the name fails in any way; the key is checked all the same. The website's download is the file of the GitHub release.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

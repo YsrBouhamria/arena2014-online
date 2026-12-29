@@ -55,11 +55,16 @@ public class ServerProcessTests(ITestOutputHelper output)
             Invite invite = Invite.Parse($"come and play! arena2014://{Host}:{key[1]}/{key[2]}/ABCDE see you")!;
             Assert.Equal((server.DoorPort, "ABCDE"), (invite.Port, invite.Lobby));
             var ports = new[] { (server.LobbyPort, "lobby"), (server.GamePort, "game"), (server.DraftPort, "draft"), (server.WebPort, "web") };
-            tunnel = await Tunnel.OpenAsync(invite, ports);
+            tunnel = await Tunnel.OpenAsync(invite, null, ports);
             string bob = await server.SignUpAsync("Bob", tunnel.Address);
             // another server's key: refused before anything is sent
-            var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(invite with { Key = new string('A', 43) }, ports));
+            var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(invite with { Key = new string('A', 43) }, invite, ports));
             Assert.Contains("not the one that made this invite", wrong.Message);
+            // a network that does not know the server's name: its number, with the same key
+            Invite unknown = invite with { Host = "arena.invalid" };
+            using (Tunnel byNumber = await Tunnel.OpenAsync(unknown, invite, ports))
+                Assert.StartsWith("version ", await server.AskAsync("-", "version", byNumber.Address));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Tunnel.OpenAsync(unknown, null, ports));
             await RefusalsAsync(invite, ann, ct);
             if (Network != null)
                 foreach (var (port, _) in ports) // only the encrypted port is there for others
@@ -269,7 +274,7 @@ public class ServerProcessTests(ITestOutputHelper output)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(100));
         CancellationToken ct = cts.Token;
         var at = new Server { LobbyPort = FreePort(), GamePort = FreePort(), DraftPort = FreePort() };
-        using Tunnel tunnel = await Tunnel.OpenAsync(Invite.Parse(text)!, (at.LobbyPort, "lobby"), (at.GamePort, "game"), (at.DraftPort, "draft"));
+        using Tunnel tunnel = await Tunnel.OpenAsync(Invite.Parse(text)!, null, (at.LobbyPort, "lobby"), (at.GamePort, "game"), (at.DraftPort, "draft"));
         output.WriteLine(await at.AskAsync("-", "version", tunnel.Address));
         string id = Guid.NewGuid().ToString("N")[..8], one = await at.SignUpAsync($"test-{id}-1", tunnel.Address), two = await at.SignUpAsync($"test-{id}-2", tunnel.Address);
         foreach (string who in new[] { one, two }) Assert.Contains("deck ready", await at.AskAsync(who, "auto", tunnel.Address));

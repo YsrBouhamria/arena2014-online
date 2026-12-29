@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 out="${1:-Arena2014-build}"
 # "Play online" goes to the address in Launcher/online.txt. Not to one that only works here (a test).
 if [ -f Launcher/online.txt ]; then
-  grep -qE '^arena2014://[A-Za-z0-9.-]+:[0-9]+/[A-Za-z0-9_-]{43}[[:space:]]*$' Launcher/online.txt || { echo "Launcher/online.txt is not one invite line"; exit 1; }
+  ! grep -qvE '^arena2014://[A-Za-z0-9.-]+:[0-9]+/[A-Za-z0-9_-]{43}[[:space:]]*$' Launcher/online.txt || { echo "Launcher/online.txt has a line that is not an invite"; exit 1; }
   if grep -qE '//(localhost|0\.|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' Launcher/online.txt; then echo "Launcher/online.txt has a private address: nobody else could reach it"; exit 1; fi
 else echo "No Launcher/online.txt: this program gets no \"Play online\" button."; fi
 [ -z "$(git status --porcelain)" ] || echo "WARNING: uncommitted changes. The source packed with the program is the last commit, not what is built here."
