@@ -55,15 +55,16 @@ internal sealed class Matchmaker(
         await session.ReplyAsync(header, new QueueMatchmakingResponse { RequestId = requestId });
 
         // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
-        // queue for the Arena are matched against each other, the nearest rating first (the allowed distance grows while they
-        // wait: RatingReach); a player nobody joins within FriendWaitSeconds plays the AI.
+        // queue for the Arena are matched against each other, the nearest record and rating first (Apart; the allowed distance
+        // grows while they wait: RatingReach); a player nobody joins within FriendWaitSeconds plays the AI.
         // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit, also
         // when the friend has yet to join it (the launcher's PLAY searches as soon as the game is open).
         if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
             (ArenaLobbies.Shared.CodeOf(queued.Player?.Name) != null || Program.TwoPlayers || Program.OnlinePlayers() >= 2))
         {
             waiting.RemoveWhere(w => !w.Session.Open || w.Session == session);
-            await QueueAsync(new Waiting(session, requestId, queued, engine, ratings?.Of(queued.Player?.Name ?? "").Rating ?? 0, DateTime.UtcNow));
+            await QueueAsync(new Waiting(session, requestId, queued, engine, ratings?.Of(queued.Player?.Name ?? "").Rating ?? 0,
+                ArenaDrafts.Shared?.Record(queued.Player?.Name) ?? default, DateTime.UtcNow));
             return;
         }
         await StartAsync(session, requestId, queued, engine, match);
@@ -82,10 +83,15 @@ internal sealed class Matchmaker(
     internal bool Waits(string player) => waiting.Has(w => w.Session.Open && player.Equals(w.Queued.Player?.Name, StringComparison.OrdinalIgnoreCase));
 
     private const int FriendWaitSeconds = 30;
-    private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, DateTime Since);
+    private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, (int Wins, int Losses) Record, DateTime Since);
     private readonly PairQueue<Waiting> waiting = new();
 
-    /// <summary>How far apart two ratings may be after the longer of the two waits: 100, 20 more each second, and anyone at
+    /// <summary>How far apart two players are, in rating points: each win and each loss their runs differ by counts as 150. So the
+    /// same record comes first, then a neighbouring one (2-0 and 1-0, some seconds later) over a rating far away.</summary>
+    internal static double Apart(int rating, (int Wins, int Losses) record, int otherRating, (int Wins, int Losses) other) =>
+        Math.Abs(rating - otherRating) + 150 * (Math.Abs(record.Wins - other.Wins) + Math.Abs(record.Losses - other.Losses));
+
+    /// <summary>How far apart two players may be after the longer of the two waits: 100, 20 more each second, and anyone at
     /// the end (a player far away is a better opponent than the computer).</summary>
     internal static double RatingReach(double waitedSeconds) =>
         waitedSeconds >= FriendWaitSeconds - 1 ? double.PositiveInfinity : 100 + 20 * Math.Max(0, waitedSeconds);
@@ -94,7 +100,7 @@ internal sealed class Matchmaker(
     {
         if (other.Session == me.Session || !other.Session.Open) return null;
         if (me.Queued.Player != null && me.Queued.Player == other.Queued.Player) return null; // one account on two devices
-        double apart = lobby ? 0 : Math.Abs(me.Rating - other.Rating);
+        double apart = lobby ? 0 : Apart(me.Rating, me.Record, other.Rating, other.Record);
         double waited = (DateTime.UtcNow - (me.Since < other.Since ? me.Since : other.Since)).TotalSeconds;
         return apart <= RatingReach(waited) ? apart : null;
     }
@@ -160,7 +166,8 @@ internal sealed class Matchmaker(
         foreach (var (w, game) in new[] { (a, ga), (b, gb) })
             try { await SendResultAsync(w.Session, w.RequestId, game); }
             catch (Exception e) { Log.Warn("matchmaking", $"{w.Queued.Player?.Name ?? "?"} left the lobby before the game: {e.Message}"); } // the other one still plays
-        Log.Info("matchmaking", $"two players: {a.Queued.Player?.Name ?? "?"} ({setup.Human.HeroCardId}) vs {b.Queued.Player?.Name ?? "?"} ({setup.Opponent.HeroCardId}) " +
+        Log.Info("matchmaking", $"two players: {a.Queued.Player?.Name ?? "?"} ({setup.Human.HeroCardId}, {a.Record.Wins}-{a.Record.Losses}, {a.Rating}) vs " +
+                                $"{b.Queued.Player?.Name ?? "?"} ({setup.Opponent.HeroCardId}, {b.Record.Wins}-{b.Record.Losses}, {b.Rating}) " +
                                 $"-> games {ga.GameHandle} / {gb.GameHandle}{(pvp.Result != null ? " (rated)" : "")}");
     }
 

@@ -63,6 +63,18 @@ public class ArenaLobbyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void The_same_record_comes_first_then_close_ones_then_anyone()
+    {
+        double From(int wins, int losses, int rating = 1000) => Matchmaker.Apart(1000, (2, 0), rating, (wins, losses));
+        Assert.Equal(0, From(2, 0));
+        Assert.True(From(2, 0, 1090) <= Matchmaker.RatingReach(0));                                       // the same record: at once
+        Assert.True(From(1, 0) > Matchmaker.RatingReach(0) && From(1, 0) <= Matchmaker.RatingReach(3));   // the next one: seconds later
+        Assert.True(From(2, 0, 1100) < From(1, 0) && From(1, 0) < From(2, 0, 1400));                      // both count
+        Assert.True(From(1, 0) < From(0, 0) && From(1, 0) < From(1, 1) && From(1, 1) < From(0, 2));
+        Assert.True(From(11, 2, 2000) <= Matchmaker.RatingReach(30));                                     // rather than the computer
+    }
+
+    [Fact]
     public void Queue_pairs_the_nearest_rating_and_reaches_further_with_time()
     {
         var rating = new Dictionary<string, int> { ["low"] = 900, ["mid"] = 1080, ["high"] = 1500, ["me"] = 1100 };

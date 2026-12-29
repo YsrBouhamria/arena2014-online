@@ -660,7 +660,7 @@ internal sealed class MainForm : Form
         onlineTile.Visible = Online != null;
         onlineTile.Click += (_, _) => SetMode(false, true);
         Styled(about, 12f, Theme.Ink).SetBounds(26, 98, 436, 70);
-        about.Text = "Play against everyone on the public server. PLAY finds the player closest to your rating.";
+        about.Text = "Play against everyone on the public server. PLAY finds someone with a record and rating close to yours.";
         joinTile.Click += (_, _) => SetMode(false);
         hostTile.Click += (_, _) => SetMode(true);
         invite.SetBounds(28, 98, 432, 70);
@@ -1609,7 +1609,7 @@ internal sealed class MainForm : Form
             : versionNote.Length > 0 ? versionNote
             : full ? "You are in one lobby. When both of you have pressed PLAY, the match starts."
             : m.Success ? $"Send them the invite. Lobby code: {m.Groups[1].Value}.\nYou can press PLAY already: the game waits for your friend."
-            : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the nearest player here, or a computer opponent after 30 seconds.";
+            : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the closest match here, or a computer opponent after 30 seconds.";
         inviteFriend.Caption = m.Success ? "Copy invite" : "Invite a friend";
         inviteFriend.Visible = !full;
         haveCode.Visible = !m.Success;

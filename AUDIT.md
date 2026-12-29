@@ -260,6 +260,9 @@ Hearthstone into a match by that name. Found and fixed on the way: an account de
 the match ended (without a password, so nobody could sign in to it, but its name was taken for good), and a deleted player's draft stayed for
 whoever took the name next.
 
+Version 2.0.13 (2026-12-29): the open queue matches by the run's wins and losses together with the rating (four players on a real server process:
+2-0 got 2-0, 0-0 got 1-0). The delete of 2.0.12 was tried on the rented server: a player deleted during a match was still gone after it ended.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

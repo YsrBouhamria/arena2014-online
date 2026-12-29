@@ -217,6 +217,48 @@ public class ServerProcessTests(ITestOutputHelper output)
         Assert.DoesNotContain("\"__", script);
     }
 
+    [Fact]
+    public async Task Players_with_the_same_record_are_matched_first()
+    {
+        string state = Path.Combine(Path.GetTempPath(), "hs-server-" + Guid.NewGuid().ToString("N"));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+        CancellationToken ct = cts.Token;
+        var server = await Server.StartAsync(state, ct);
+        var players = new List<LobbyClient>();
+        try
+        {
+            var runs = new[] { ("Ann", 2, 0), ("Bob", 0, 0), ("Cid", 2, 0), ("Dan", 1, 0) };
+            var who = new List<string>();
+            foreach (var (name, _, _) in runs)
+            {
+                who.Add(await server.SignUpAsync(name));
+                Assert.Contains("deck ready", await server.AskAsync(who[^1], "auto"));
+            }
+            server.Kill();
+            foreach (var (name, wins, losses) in runs)
+            {
+                string file = Path.Combine(state, "arena", name + ".json");
+                var run = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+                (run["Wins"], run["Losses"]) = (wins, losses);
+                File.WriteAllText(file, run.ToJsonString());
+            }
+            server = await Server.StartAsync(state, ct, server);
+            foreach (string w in who) players.Add(await LobbyClient.LogOnAsync(server.LobbyPort, w, ct));
+            foreach (LobbyClient p in players) await p.QueueAsync(ct); // Ann and Bob wait for someone nearer; Cid is Ann's
+            foreach (LobbyClient p in players) await p.MatchedAsync(ct);
+            string[] pairs = server.Log.Split('\n').Where(l => l.Contains("two players: ")).ToArray();
+            Assert.Equal(2, pairs.Length);
+            Assert.True(pairs[0].Contains("Ann (") && pairs[0].Contains("Cid ("), pairs[0]);
+            Assert.True(pairs[1].Contains("0-0, 1000)") && pairs[1].Contains("1-0, 1000)"), pairs[1]);
+        }
+        finally
+        {
+            foreach (LobbyClient p in players) p.Dispose();
+            server.Kill();
+            Directory.Delete(state, true);
+        }
+    }
+
     /// <summary>ARENA2014_TEST_INVITE=arena2014://...: two new players on that running server (a rented machine, say), both through
     /// its encrypted port, in a lobby of their own (nobody else is matched with them, nothing is rated). Their accounts, named
     /// test-..., stay there. Without it this does nothing.</summary>

@@ -302,6 +302,12 @@ internal sealed class ArenaDrafts(string stateDir)
 
     public string ConsoleStatus(string player) { lock (gate) return Describe(Get(player)); }
 
+    /// <summary>The wins and losses of the player's run so far (0-0 without one).</summary>
+    public (int Wins, int Losses) Record(string player)
+    {
+        lock (gate) return player != null && Get(player) is { } run ? (run.Wins, run.Losses) : default;
+    }
+
     /// <summary>The hero (dbf id) and class of the player's drafted, unfinished run; null when there is none.</summary>
     public (int Hero, CardClass Class)? Ready(string player)
     {

@@ -53,7 +53,7 @@ Keep the launcher open while you play: the server ends with it.
 ## Play online
 
 A copy of the launcher that was built for a public server has a third button, **Play online**: type a name and a password, press **Go online**,
-draft and press **PLAY**. You get the player closest to your rating. There is no such server yet, so today's copies do not have the button.
+draft and press **PLAY**. You get a player whose wins and losses in this run, and rating, are close to yours. The button is only in a launcher built for such a server.
 How to run one: [ARENA2014.md](ARENA2014.md).
 
 ## Join a friend
@@ -77,7 +77,7 @@ The same invite goes on working another day, as long as the host's address stays
 | | Who you play | Rated |
 |---|---|---|
 | **In a lobby** | Only each other. PLAY waits for your friend for as long as it takes | No |
-| **Without a lobby** | The player on this server with the nearest rating, or the computer after 30 seconds alone | Yes, against a player |
+| **Without a lobby** | The player on this server with the closest record and rating, or the computer after 30 seconds alone | Yes, against a player |
 
 Turns are timed like the live game (75 seconds at most). If a connection drops, that player has 120 seconds to come back.
 

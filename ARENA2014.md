@@ -63,7 +63,9 @@ of the original project's tests fail: they need its author's private recordings,
 - **Ratings** (`Lobby/Ratings.cs`): a game between two players from the open queue moves both Elo ratings by the same
   amount (start 1000, K 32; `rating.json` in the account folder). Friendly lobby games and games against the computer
   are not rated. The draft command `rating` shows a player's own, in the
-  launcher and on the web page; `ladder` (best ten) is on the web page only. The queue pairs the nearest ratings first and accepts a wider gap the longer a player waits.
+  launcher and on the web page; `ladder` (best ten) is on the web page only. The queue pairs the closest first and accepts a wider gap
+  the longer a player waits. Each win and each loss two runs differ by counts as 150 rating points (`Matchmaker.Apart`): the same record at once,
+  2-0 against 1-0 after about three seconds, anyone after 29, and the computer only when nobody is there.
 
 - **Turn timer and reconnect** (`Game/PvpGame.cs`): a two-player game from the queue or a lobby times each turn like the
   live game (45, 55, then 75 seconds, the rope for the last 19; after a turn that ran out untouched the next one is
