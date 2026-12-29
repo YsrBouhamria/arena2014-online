@@ -143,7 +143,8 @@ Lobbies, ratings, timers, restarts, ports and every option in detail: [ARENA2014
 | Accounts, lobbies, drafts, the encrypted port, and a whole match between two test players over it | Automatic tests, on one PC |
 | The launcher's pages | Clicked through on one PC with Windows 11 |
 | A match in Hearthstone itself | With earlier versions, not since 2.0.4 |
-| Two PCs, hosting over the internet, a real Mac | **Not yet** |
+| The server on Linux, with a whole match between two test players | Automatic tests, on Ubuntu 24.04 inside Windows ([how](ARENA2014.md)) |
+| Two PCs, hosting over the internet, a rented server, a real Mac | **Not yet** |
 
 What is open, and what only a person can test: [AUDIT.md](AUDIT.md).
 

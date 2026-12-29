@@ -373,11 +373,14 @@ internal static class StateFiles
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         string temp = path + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        // the server's key and the password hashes are written here: on Linux, for the server's own user only (a rented machine may have others)
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                File.WriteAllBytes(temp, bytes);
+                using (var file = new FileStream(temp, options)) file.Write(bytes);
                 File.Move(temp, path, overwrite: true);
                 return;
             }

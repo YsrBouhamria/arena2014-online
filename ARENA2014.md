@@ -79,7 +79,20 @@ of the original project's tests fail: they need its author's private recordings,
   the launcher. If neither is back within 120 seconds the
   game ends without a result. The launcher starts a server that stopped by itself again.
 
-Planned for the public service, not built yet: hosting on a Linux server. The tag `1v1-v1` is the version before lobbies.
+**The server on Linux** (x64, tried on Ubuntu 24.04 under WSL only, not on a rented machine): the Windows build runs as it is, with the
+.NET 9 runtime. A folder with `Server/run/` (`HsServer.dll`, `HsServer.Protocol.dll`, `HsServer.Rules.dll`, `HsServer.deps.json`,
+`HsServer.runtimeconfig.json`), `Server/data/` with the exported card data, an empty `Server/src/` (it marks the root), and a folder with
+three libraries of your game: `Google.Protobuf.dll`, `blizzard.bgssdk.dll`, `blizzard.bgsclient.dll`. Then, as a user of its own:
+
+```bash
+HS_MANAGED=/path/to/those/three dotnet Server/run/HsServer.dll serve --rules sabber --engine --no-recording --host ADDRESS --state /path/to/state
+```
+
+About 610 MB of memory at most in one match on two cores. The card data and the three libraries are Blizzard's: copy them from your own
+game, they are not in this repository. Not there yet: a service that starts it with the machine, an invite without the launcher
+(the draft port's `door` command gives its port and key), bans, backups, and a try with many players at once.
+
+The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1125 is the only one to forward (TCP). On this PC only: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft,
 1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network (on that address when it is one of this PC's own,

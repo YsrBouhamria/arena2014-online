@@ -227,6 +227,12 @@ state folder and gives it to signed-in players, for the draft's cards and heroes
 browser, signed in: every picture there, all of the page's requests to the host's server only; all nine heroes; a card outside the
 draft and a request without a sign-in refused. `CardPicturesTests` and `ServerProcessTests`.]
 
+The server on Linux (2026-12-29, Ubuntu 24.04 under WSL, .NET 9.0.23): the whole test suite gives 801 passes, the same 72 failures as
+Windows, and one more, `FirewallTests.What_is_in_the_job_ends_with_it` (a Windows job object of the launcher). `ServerProcessTests` also passed
+on two cores with only three of the game's libraries there. Found and fixed: the server's private key and the password hashes were
+readable by every user of the machine; they are now written for the server's own user only (`StateFiles.WriteAtomic`; no
+difference on Windows). Not done: a rented machine, ARM, several matches at once.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.

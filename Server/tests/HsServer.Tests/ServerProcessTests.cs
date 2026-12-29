@@ -39,6 +39,7 @@ public class ServerProcessTests(ITestOutputHelper output)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(80));
         CancellationToken ct = cts.Token;
         var server = await Server.StartAsync(state, ct);
+        if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(state, "door.pfx")));
         Tunnel? tunnel = null;
         try
         {
