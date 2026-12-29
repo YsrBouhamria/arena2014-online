@@ -280,7 +280,7 @@ public class ServerProcessTests(ITestOutputHelper output)
             foreach (string a in new[]
             {
                 "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
-                "--host", Host, "--login", "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
+                "--host", Host, "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
                 "--draft-port", s.DraftPort.ToString(), "--web-port", s.WebPort.ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
             }) info.ArgumentList.Add(a);
             s.process = Process.Start(info)!;

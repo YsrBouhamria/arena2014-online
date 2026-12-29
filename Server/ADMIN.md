@@ -20,7 +20,8 @@ line. Debug lines go only to the log file (`Server\logs\`).
 admin.bat <command>
 ```
 
-(`admin.bat` alone prints the short help. It runs `run\HsServer.exe admin <command>`.)
+(`admin.bat` alone prints the short help. It runs `run\HsServer.exe admin <command>`. A server the Arena 2014 launcher
+installed is in `%LOCALAPPDATA%\Arena2014\Server`, with `admin.bat` in it.)
 
 - **Server running:** the command goes to the server (port 1121). A logged-in client sees card and currency changes at once,
   like after crafting. Event and reset changes reach it at the next login.
@@ -65,6 +66,25 @@ admin.bat account restore Bob
 ```
 
 ---
+
+## Arena 2014 (this fork)
+
+The launcher and the web page draft for a player. The same from here, for the active account or the player named last (the server
+must be running):
+
+| Command | What it does |
+|---|---|
+| `arena` or `arena status [player]` | The run: the three choices to pick from, or its record |
+| `arena start [player]` | Begins a run (three heroes to pick from) |
+| `arena pick <1-3> [player]` | Takes that choice |
+| `arena auto [player]` | Begins a run and drafts it at random (a quick deck for a second player or a test) |
+| `arena deck [player]` | The drafted cards |
+| `arena retire [player]` | Ends the run |
+
+The options the launcher starts the server with (`run\HsServer.exe local ...` or `serve ...`): `--host <this PC's address>`
+(two players are matched; another address than 127.0.0.1 opens the encrypted port 1125 to the network), `--door` (that port
+on this PC only; either way players sign in with a password), `--state <folder>` (accounts, runs and games kept elsewhere).
+More, and the ports: ARENA2014.md.
 
 ## Players
 

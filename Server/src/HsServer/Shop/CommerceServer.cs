@@ -40,30 +40,28 @@ internal sealed class CommerceServer(ServerData data, ShopCatalog catalog, int p
 
     internal async Task ServeAsync(Stream stream, CancellationToken ct)
     {
+        try
         {
-            try
+            using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            // Local addition: open to the network, a connection has 15 s to show a signed-in player and ends at the first
+            // line that does not (the plugin sends the credential with every request, and connects again by itself).
+            bool known = !Logins.Required;
+            while (true) // the plugin keeps one connection open
             {
-                using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
-                await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-                // Local addition: open to the network, a connection has 15 s to show a signed-in player and ends at the first
-                // line that does not (the plugin sends the credential with every request, and connects again by itself).
-                bool known = !Logins.Required;
-                while (true) // the plugin keeps one connection open
-                {
-                    using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    if (!known) patience.CancelAfter(TimeSpan.FromSeconds(15));
-                    string line = await reader.ReadLineAsync(256 * 1024, patience.Token);
-                    if (line == null) break;
-                    string reply = Handle(line, out bool signedIn);
-                    await writer.WriteLineAsync(reply.AsMemory(), ct);
-                    if (Logins.Required && !signedIn) break;
-                    known = true;
-                }
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                if (!known) patience.CancelAfter(TimeSpan.FromSeconds(15));
+                string line = await reader.ReadLineAsync(256 * 1024, patience.Token);
+                if (line == null) break;
+                string reply = Handle(line, out bool signedIn);
+                await writer.WriteLineAsync(reply.AsMemory(), ct);
+                if (Logins.Required && !signedIn) break;
+                known = true;
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or JsonException or InvalidDataException)
-            {
-                Log.Debug("shop", "shop connection ended: " + e.Message);
-            }
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException or JsonException or InvalidDataException)
+        {
+            Log.Debug("shop", "shop connection ended: " + e.Message);
         }
     }
 

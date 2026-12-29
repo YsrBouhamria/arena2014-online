@@ -16,7 +16,7 @@ namespace HsServer.Lobby;
 internal sealed class Logins(AccountStore accounts)
 {
     /// <summary>Open to the network = every door needs a credential. Loopback (this PC only, tests) = a bare name is enough.</summary>
-    public static bool Required => Program.RequireLogin || Program.DoorAddress != null;
+    public static bool Required => Program.DoorAddress != null;
 
     public const int MinPassword = 8, MaxPassword = 100;
     private const int Iterations = 100_000;

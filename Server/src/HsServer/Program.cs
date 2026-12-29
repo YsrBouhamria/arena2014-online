@@ -47,9 +47,6 @@ internal static class Program
     // (Net/SecureDoor.cs), which `--host <this PC's address>` opens to the network and `--door` on this PC only (to try it).
     /// <summary>Where the encrypted port listens; null = there is none.</summary>
     internal static System.Net.IPAddress DoorAddress;
-    /// <summary>`--login`: ask for a signed-in player even when only this PC can connect (behind a proxy, or to try it).
-    /// A server open to the network always asks (Lobby/Logins.cs).</summary>
-    internal static bool RequireLogin;
     /// <summary>`--state <folder>`: where accounts, runs and games in progress are kept (default Server/state).</summary>
     internal static string StateOption;
     internal static string StateDir(string root) => StateOption ?? Path.Combine(root, "Server", "state");
@@ -79,7 +76,6 @@ internal static class Program
             }
         }
         if (args.Contains("--door")) DoorAddress ??= System.Net.IPAddress.Loopback;
-        RequireLogin = args.Contains("--login");
         StateOption = Option(args, "--state") is string state ? Path.GetFullPath(state) : null;
         Log.Verbose = args.Contains("--verbose");
         string root = ProjectRoot();
@@ -379,7 +375,8 @@ internal static class Program
     private static int Usage()
     {
         Console.Error.WriteLine("usage: HsServer serve [--account <session.jsonl>] [--lobby-port 1119] [--game-port 3724] [--autoplay <seconds>] [--engine [--rules basic|sabber]] [--verbose]");
-        Console.Error.WriteLine("       HsServer local [--replay] [--no-client] [--autoplay <seconds>] | local --stop   (used by run-local.bat)");
+        Console.Error.WriteLine("             [--host <this PC's address>] [--door] [--state <folder>] [--door-port 1125] [--draft-port 1123] [--web-port 1124] [--shop-port 1122] [--admin-port 1121]   (Arena 2014: see ARENA2014.md)");
+        Console.Error.WriteLine("       HsServer local [--replay] [--no-client] [--autoplay <seconds>] [the Arena 2014 options of serve] | local --stop   (used by run-local.bat and the launcher)");
         Console.Error.WriteLine("       HsServer analyze <session.jsonl> [maxLines]");
         Console.Error.WriteLine("       HsServer timeline [--detail] <session.jsonl>...");
         Console.Error.WriteLine("       HsServer cards [--missing] [SET...]   (rules engine card coverage; default CORE EXPERT1)");

@@ -10,6 +10,7 @@ namespace HsServer.Admin;
 /// Local addition (not upstream OpenHS): the Arena draft as a web page, for players without the Windows launcher (Mac).
 ///   GET /                      the draft page (same commands and rules as the launcher's draft screen)
 ///   GET /draft?name=N&amp;cmd=C    one draft command, answered as text (ArenaServer.AnswerAsync)
+///   GET /source                this program's source code as a zip (AGPL: for whoever plays on this server), signed in
 /// A Mac opens it through its end of the tunnel, as http://127.0.0.1:1124. On the encrypted port itself (ServeSetupAsync):
 ///   GET /mac[?LOBBY]           the Mac setup script: bash &lt;(curl -fsSk --pinnedpubkey "sha256//KEY" https://HOST:1125/mac)
 ///   GET /files                 the client plugin and the Mono libraries the mod loader needs, as a zip (from this PC's game copy)
@@ -123,6 +124,16 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                         string text = await arena.AnswerAsync(bearer ?? query.GetValueOrDefault("name"), query.GetValueOrDefault("cmd"));
                         await SendAsync(stream, "200 OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text), ct);
                         break;
+                    case "/source":
+                        // (package.sh puts it next to the server; a server run from its repository has the source around it)
+                        string source = Path.Combine(Program.ProjectRoot(), "Server", "source.zip");
+                        if (HsServer.Lobby.Logins.Required && !arena.Knows(bearer)) await SendAsync(stream, "403 Forbidden", "text/plain", "sign in first"u8.ToArray(), ct);
+                        else if (!File.Exists(source)) await SendAsync(stream, "404 Not Found", "text/plain", "This server runs from its source folder: ask its host for a copy."u8.ToArray(), ct);
+                        else if (!Sending.Wait(0)) await SendAsync(stream, "503 Service Unavailable", "text/plain", "busy: try again in a minute"u8.ToArray(), ct);
+                        else
+                            try { await SendAsync(stream, "200 OK", "application/zip", await File.ReadAllBytesAsync(source, ct), ct); }
+                            finally { Sending.Release(); }
+                        break;
                     default:
                         await SendAsync(stream, "404 Not Found", "text/plain", "not found"u8.ToArray(), ct);
                         break;
@@ -168,6 +179,8 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
 #!/bin/bash
 # Arena 2014 on a Mac: makes a private copy of your installed Hearthstone that joins your friend's server.
 # Nothing is changed in /Applications. Everything goes to ~/Arena2014 and one launcher on the Desktop.
+# Free software under the GNU Affero General Public License 3, without warranty. Its source code: the link at the
+# bottom of the draft page, once you are signed in.
 set -e
 HOST="__HOST__"
 PORT="__PORT__"
@@ -318,6 +331,7 @@ exec "$DIR/Arena 2014.command"
   #lobby,#rating{color:#a89c8c;margin:0}
   #ladder{white-space:pre-wrap;font-size:14px;margin:8px 0 0}
   #deck{white-space:pre-wrap;background:#261f19;border-radius:14px;padding:14px 18px;columns:2;font-size:14px;margin:0}
+  #licence{color:#a89c8c;font-size:13px;margin:28px 0 0} #licence a{color:inherit}
 </style></head><body><main>
 <h1 id="head">Arena 2014</h1><p id="sub"></p>
 <form id="sign" class="row" hidden><input id="uname" placeholder="Name" maxlength="24" autocomplete="username" aria-label="Name"><input id="upass" type="password" placeholder="Password (8 or more)" maxlength="100" autocomplete="current-password" aria-label="Password"><button id="signin">Sign in</button><button id="signup" type="button">Create account</button></form>
@@ -329,6 +343,7 @@ exec "$DIR/Arena 2014.command"
 <h3>Rating</h3><p id="rating"></p><div id="ladder"></div>
 <h3 id="deckTitle"></h3><div id="deck"></div>
 <details id="change"><summary>Change password</summary><form id="changeForm" class="row"><input id="oldpass" type="password" placeholder="Password now" maxlength="100" autocomplete="current-password" aria-label="Password now"><input id="newpass" type="password" placeholder="New (8 or more)" maxlength="100" autocomplete="new-password" aria-label="New password"><button>Change</button></form><p id="changed" role="status"></p></details>
+<p id="licence">Arena 2014 is free software under the GNU Affero General Public License 3, without warranty. <a id="source" href="#">Download its source code</a></p>
 </main><script>
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -439,6 +454,13 @@ function showLobby(text) {
   $('lcreate').hidden = $('lcode').hidden = $('ljoin').hidden = inLobby;
   $('lleave').hidden = !inLobby;
 }
+$('source').onclick = async e => { // (a plain link could not send the sign-in)
+  e.preventDefault();
+  const reply = await fetch('/source', { headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
+  if (!reply.ok) { $('licence').append(' ' + await reply.text()); return; }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await reply.blob()); link.download = 'arena2014-source.zip'; link.click();
+};
 $('lcreate').onclick = () => lobby('create');
 $('ljoin').onclick = () => { if ($('lcode').value.trim()) lobby('join ' + $('lcode').value.trim()); };
 $('lleave').onclick = () => lobby('leave');

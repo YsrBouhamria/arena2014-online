@@ -96,6 +96,7 @@ public class LoginTests
             Assert.False(Logins.Required);
             Assert.Equal("Bob", store.NameForLogon("LOCAL:Bob"));
             Assert.Equal("default", store.NameForLogon(LobbySession.LocalAuthToken));
+            foreach (string? not in new[] { "LOCAL:bad name", "LOCAL:", "something-else", null }) Assert.Null(store.NameForLogon(not!)); // (not a name, not a token)
 
             Program.DoorAddress = IPAddress.Loopback; // (any door at all, the one for tests too)
             Assert.True(Logins.Required);

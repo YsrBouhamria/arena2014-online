@@ -1,0 +1,14 @@
+The mod loader in this folder is not part of Arena 2014 or OpenHS-Server. It is other people's work, unchanged,
+passed on as the upstream project (github.com/Renovice/OpenHS-Server) ships it:
+
+- BepInEx 5.4.23 (BepInEx\core): GNU Lesser General Public License 2.1, see LGPL-2.1.txt in this folder.
+  Source: github.com/BepInEx/BepInEx
+  It brings libraries of its own (Harmony, MonoMod, Mono.Cecil), each under its own licence: see that repository.
+- Unity Doorstop 4 (winhttp.dll and doorstop_config.ini, one folder up): GNU Lesser General Public License 2.1.
+  Source: github.com/NeighTools/UnityDoorstop
+- Unstripped Mono class libraries (BepInEx\unstripped_corlib): MIT licence. Source: the Mono project, in the build Unity uses
+- HsRecorder.dll (BepInEx\plugins, in the server's files only): the upstream project's recorder, used once to read
+  the card data from your own copy of the game. Source: github.com/Renovice/OpenHS-Recorder
+
+Not here yet: the copyright and permission notices of the MIT-licensed parts, and HsRecorder's own licence. They
+are at the addresses above.

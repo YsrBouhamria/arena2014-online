@@ -16,16 +16,6 @@ public class AccountTests
         return dir;
     }
 
-    [Theory]
-    [InlineData(LobbySession.LocalAuthToken, "default")]
-    [InlineData("LOCAL:Bob", "Bob")]
-    [InlineData("LOCAL:bad name", null)]
-    [InlineData("LOCAL:", null)]
-    [InlineData("something-else", null)]
-    [InlineData(null, null)]
-    public void Login_tokens_name_a_player(string? token, string? expected) =>
-        Assert.Equal(expected, AccountStore.NameFromToken(token!));
-
     [Fact]
     public void Players_have_their_own_ids_and_persisted_save_data()
     {

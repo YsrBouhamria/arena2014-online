@@ -50,16 +50,10 @@ internal static class LocalRun
         if (!string.IsNullOrEmpty(player)) { serveArgs.Add("--player"); serveArgs.Add(player); } // (2026-11-21: it becomes the active account)
         if (!args.Contains("--replay")) serveArgs.Add("--engine");
         if (args.Contains("--no-recording")) serveArgs.Add("--no-recording");
-        int rules = Array.IndexOf(args, "--rules");
-        if (rules >= 0 && rules + 1 < args.Length) serveArgs.AddRange(new[] { "--rules", args[rules + 1] });
-        int host = Array.IndexOf(args, "--host"); // local addition (friend play): see Program.DoorAddress
-        if (host >= 0 && host + 1 < args.Length) serveArgs.AddRange(new[] { "--host", args[host + 1] });
-        if (args.Contains("--login")) serveArgs.Add("--login");
-        if (args.Contains("--door")) serveArgs.Add("--door");
-        int stateAt = Array.IndexOf(args, "--state");
-        if (stateAt >= 0 && stateAt + 1 < args.Length) serveArgs.AddRange(new[] { "--state", args[stateAt + 1] });
-        int autoplay = Array.IndexOf(args, "--autoplay");
-        if (autoplay >= 0 && autoplay + 1 < args.Length) serveArgs.AddRange(new[] { "--autoplay", args[autoplay + 1] });
+        if (args.Contains("--door")) serveArgs.Add("--door"); // local addition (friend play): see Program.DoorAddress
+        // options with a value, passed on as they are (local additions: --host, --state and the ports)
+        foreach (string option in new[] { "--rules", "--autoplay", "--host", "--state", "--lobby-port", "--game-port", "--door-port", "--draft-port", "--web-port", "--shop-port", "--admin-port" })
+            if (Array.IndexOf(args, option) is >= 0 and int at && at + 1 < args.Length) serveArgs.AddRange(new[] { option, args[at + 1] });
         return Program.Serve(serveArgs.ToArray());
     }
 

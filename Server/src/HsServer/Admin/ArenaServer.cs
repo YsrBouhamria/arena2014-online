@@ -68,6 +68,9 @@ internal sealed class ArenaServer(AdminCommands commands, Logins logins, int por
 
     /// <summary>One draft command for one player (the launcher's port and the web page, DraftWeb).</summary>
     /// <param name="credential">what SignIn gave; on a server for this PC only, a bare player name works too</param>
+    /// <summary>A signed-in player's credential (or, on a server for this PC alone, a name).</summary>
+    internal bool Knows(string credential) => logins.Resolve(credential) != null;
+
     internal async Task<string> AnswerAsync(string credential, string command)
     {
         string name = logins.Resolve(credential);

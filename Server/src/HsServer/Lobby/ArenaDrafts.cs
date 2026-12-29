@@ -72,6 +72,22 @@ internal sealed class ArenaDrafts(string stateDir)
         File.WriteAllText(FileOf(key), JsonSerializer.Serialize(run));
     }
 
+    /// <summary>A new run: three heroes to choose from.</summary>
+    private Run NewRun() => new()
+    {
+        DeckId = 9_000_000_000 + DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        Choices = Classes.OrderBy(_ => rng.Next()).Take(3).Select(HeroDbf).ToList(),
+    };
+
+    /// <summary>The choice at <paramref name="index"/> (0-based) becomes the hero or the next card; the next three are drawn.</summary>
+    private int Take(Run run, int index)
+    {
+        int chosen = run.Choices[index];
+        if (run.Hero == 0) run.Hero = chosen; else run.Cards.Add(chosen);
+        run.Choices = Slot(run) <= MaxSlot ? CardChoices(ClassOfHero(run.Hero), run.Cards.Count + 1) : new List<int>();
+        return chosen;
+    }
+
     private static bool Over(Run run) => run.Retired || run.Wins >= MaxWins || run.Losses >= MaxLosses;
     private static int Slot(Run run) => run.Hero == 0 ? 0 : run.Cards.Count + 1; // 0 = the hero pick; 31 = the deck is done
 
@@ -185,11 +201,7 @@ internal sealed class ArenaDrafts(string stateDir)
             string key = Key(player);
             Run run = Get(key);
             if (run != null && !Over(run)) return new DraftError { ErrorCode_ = DraftError.ErrorCode.DE_RETIRE_FIRST };
-            run = new Run
-            {
-                DeckId = 9_000_000_000 + DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                Choices = Classes.OrderBy(_ => rng.Next()).Take(3).Select(HeroDbf).ToList(),
-            };
+            run = NewRun();
             Save(key, run);
             Log.Info("arena", $"{key}: new run {run.DeckId}, heroes {string.Join(",", run.Choices)}");
             var beginning = new DraftBeginning { DeckId = run.DeckId, MaxSlot = MaxSlot, CurrentSession = SessionOf(run), SlotType = SlotType(run) };
@@ -211,9 +223,7 @@ internal sealed class ArenaDrafts(string stateDir)
             // the client's index: 1-based on live as far as known; a 0 can only be 0-based
             int index = pick.Index >= 1 && pick.Index <= run.Choices.Count ? pick.Index - 1 : pick.Index;
             if (index < 0 || index >= run.Choices.Count) return new DraftError { ErrorCode_ = DraftError.ErrorCode.DE_BAD_INDEX };
-            int chosen = run.Choices[index];
-            if (run.Hero == 0) run.Hero = chosen; else run.Cards.Add(chosen);
-            run.Choices = Slot(run) <= MaxSlot ? CardChoices(ClassOfHero(run.Hero), run.Cards.Count + 1) : new List<int>();
+            int chosen = Take(run, index);
             Save(key, run);
             Log.Info("arena", $"{key}: slot {pick.Slot} index {pick.Index} -> {chosen}; next slot {Slot(run)} choices {string.Join(",", run.Choices)}");
             var reply = new DraftChosen { Chosen = Def(chosen), SlotType = SlotType(run), IsUnderground = false, ChoiceAndPackageList = new DraftChoice { Card = Def(chosen) } };
@@ -303,11 +313,7 @@ internal sealed class ArenaDrafts(string stateDir)
         {
             Run run = Get(player);
             if (run != null && !Over(run)) return "a run is already open (`arena retire` ends it).\n" + Describe(run);
-            run = new Run
-            {
-                DeckId = 9_000_000_000 + DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                Choices = Classes.OrderBy(_ => rng.Next()).Take(3).Select(HeroDbf).ToList(),
-            };
+            run = NewRun();
             Save(player, run);
             return Describe(run);
         }
@@ -321,9 +327,7 @@ internal sealed class ArenaDrafts(string stateDir)
             if (run == null || Over(run)) return "no open run. `arena start` begins one.";
             if (Slot(run) > MaxSlot) return Describe(run);
             if (number < 1 || number > run.Choices.Count) return "pick 1, 2 or 3.\n" + Describe(run);
-            int chosen = run.Choices[number - 1];
-            if (run.Hero == 0) run.Hero = chosen; else run.Cards.Add(chosen);
-            run.Choices = Slot(run) <= MaxSlot ? CardChoices(ClassOfHero(run.Hero), run.Cards.Count + 1) : new List<int>();
+            Take(run, number - 1);
             Save(player, run);
             return Describe(run);
         }

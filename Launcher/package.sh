@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Builds Arena2014.exe from this repository: the server, the client plugin, payload.zip (mod loader + plugin), server.zip
-# (built server with its own .NET, its own data files and its source; never the card data exported from the game), then the launcher around them. Run from Git Bash; needs Python, the .NET 9 and
-# 10 SDKs and Server/data (setup.bat exports it from your own game). Nothing of the game itself goes in.
+# (built server with its own .NET, its own data files and its source; never the card data exported from the game), then the launcher around them.
+# Needs: Git Bash, Python, the .NET 9 SDK (server) and the .NET 10 SDK (launcher), and Server/setup.bat run once (the game
+# copy and Server/data). Nothing of the game itself goes in.
+# The source that goes with the program (AGPL) is the last commit, whole (Server/source.zip): commit before packaging.
 # usage: Launcher/package.sh [output folder, default Arena2014-build]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="${1:-Arena2014-build}"
+[ -z "$(git status --porcelain)" ] || echo "WARNING: uncommitted changes. The source packed with the program is the last commit, not what is built here."
+git archive --format=zip -o Server/source.zip HEAD
 dotnet build Server/src/HsServer/HsServer.csproj -c Release -o Server/run -nologo -v q
 rm -rf Launcher/obj/run
 dotnet publish Server/src/HsServer/HsServer.csproj -c Release -r win-x64 --self-contained -p:SatelliteResourceLanguages=en -o Launcher/obj/run -nologo -v q
@@ -16,7 +20,7 @@ def tree(z, root, prefix, skip=("\0",)):
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x not in ("bin", "obj") and not x.startswith(skip)]
         for f in files:
-            if f == "local.json" or f.endswith(".pdb"): continue
+            if f in ("local.json", "local.hs.recorder.cfg") or f.endswith(".pdb"): continue  # (the recorder's settings: `HsServer update` writes its own)
             p = os.path.join(d, f)
             z.write(p, prefix + os.path.relpath(p, root).replace(os.sep, "/"))
 with zipfile.ZipFile("Launcher/payload.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -30,13 +34,13 @@ with zipfile.ZipFile("Launcher/server.zip", "w", zipfile.ZIP_DEFLATED) as z:
     # (the tool that reads it: put into the game copy for that one run only, `HsServer update`)
     z.write("Server/loader/BepInEx/plugins/HsRecorder.dll", "Server/loader/BepInEx/plugins/HsRecorder.dll")
     tree(z, "Launcher/obj/run", "Server/run/")
-    for f in ("Directory.Build.props", "Version.props", "HsServer.sln", "ADMIN.md"):
+    for f in ("Directory.Build.props", "Version.props", "HsServer.sln", "ADMIN.md", "admin.bat", "source.zip"):
         z.write("Server/" + f, "Server/" + f)
     z.write("LICENSE", "Server/LICENSE")
     for f in ("Program.cs", "Tunnel.cs", "Firewall.cs", "GameCopy.cs", "Job.cs", "Arena2014.csproj", "Arena2014.ico"):
         z.write("Launcher/" + f, "Launcher/" + f)
 # nothing of the game may be in what gets sent around: its card data, its own program files
-for name in ("Launcher/server.zip", "Launcher/payload.zip"):
+for name in ("Launcher/server.zip", "Launcher/payload.zip", "Server/source.zip"):
     bad = [n for n in zipfile.ZipFile(name).namelist() if "/dbf-" in n or "/hsjson/" in n or os.path.basename(n).lower() in
            ("assembly-csharp.dll", "hearthstone.exe", "dbf.unity3d", ".product.db") or "blizzard" in n.lower() and n.lower().endswith(".dll")]
     if bad: raise SystemExit(f"{name} holds game files: {bad[:5]}")

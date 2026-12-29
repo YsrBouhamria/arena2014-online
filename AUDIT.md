@@ -1,7 +1,7 @@
 # Audit, 2026-12-28 (commit 27eb34e)
 
 Three read-only reviews (security, launcher, dead code and docs) of this fork's additions, plus a package check.
-Groups 1, 2 and 3 are done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
+Groups 1 to 4 are done (see there). Marks for the rest: **[checked]** = the code path was read a second time and holds; **[review]** = found by one review, not re-read;
 **[needs test]** = cannot be settled without a second PC, a router or a Mac.
 
 What is fine: no high-severity hole, no way past the sign-in, no command that acts on another player's account, the invite's
@@ -160,30 +160,43 @@ only, a second one joining it, a third with an invite nobody answers) with a sec
 Open in this group: the folder picker (needs a PC without Hearthstone), a key held down, and the two items that need a
 router with UPnP (4) or an antivirus (2).
 
-## 4. Cleanup
+## 4. Cleanup: changed in version 2.0.4
+
+How each was checked is in brackets. Nothing here was clicked in the launcher's window.
 
 Docs and licence:
 
-- README.md is the upstream project's: it never mentions the launcher or ARENA2014.md, and names the wrong clone address.
-- ARENA2014.md against the code: a this-PC server does not take bare names when the launcher starts it; the ladder is on the web page only; the `--*-port` options work under `serve`, not `local` (`LocalRun.cs:49-62`); the password reset (item 1.5).
-- AGPL: no licence or source line in the launcher, the page or the Mac script; LICENSE is only unpacked for hosts; the source inside the exe lacks `package.sh`, the .bat files, the docs and the tests; `Server/loader` (BepInEx, LGPL-2.1) has no licence texts; `server.zip` now also carries `HsRecorder.dll`, an upstream binary without its source. Fix: pack the source with `git archive`, add the texts, one line in the menu.
-- `test.bat` and README run the whole suite with its 72 known failures; build needs (Python, .NET 9 and 10 SDKs, `setup.bat` first) are not in one place; the `arena` admin command and `--host/--door/--state` are not in ADMIN.md or the usage text; ADMIN.md names `admin.bat`, which is not packed.
+- **README.md** now starts with what this fork is and points to ARENA2014.md and this file; the clone address of the
+  original project is only named as that. [Read.]
+- **ARENA2014.md** against the code: sign-in is asked whenever there is an encrypted port (`--door`, or `--host` with a
+  network address); the ladder is on the web page only; the `--*-port` options now also work under `local`; the build needs
+  are in one place. The password reset was described in 2.0.0. [Read against the code; the ports: see below.]
+- **AGPL.** `package.sh` packs the last commit whole (`git archive`, `Server/source.zip`: with `package.sh`, the .bat
+  files, the docs, the tests and the loader) and warns when there are uncommitted changes. The launcher has a menu line,
+  "Licence and source code", that names the licence and puts that zip next to the settings. The server gives it to a
+  signed-in player (`GET /source` on the web port: a link at the bottom of the draft page, named in the Mac script).
+  `Server/loader/BepInEx` has the LGPL-2.1 text and a NOTICE that says what each part is and where its source is.
+  [The zips: listed after packaging, see "Checked" below. The menu line: compiled, not clicked.]
+  Open: the copyright notices of the MIT-licensed parts of the loader and HsRecorder's own licence are not in the
+  package (they need a download; the NOTICE says where they are). `HsRecorder.dll` is still a binary from the original
+  project without its source here.
+- `test.bat` and README say that 72 tests fail without the recordings; `admin.bat` is packed next to the server; ADMIN.md
+  has the `arena` commands and `--host`, `--door`, `--state`; the usage text names this fork's options.
 
-Over-engineering (`ponytail-audit`), biggest cut first:
+Over-engineering (`ponytail-audit`):
 
-- `delete:` `NameFromToken`, no caller but an upstream test. Point the test at `NameForLogon`. [Server/src/HsServer/Lobby/AccountStore.cs:80-88]
-- `delete:` `RoundButton.Detail`, never set. One `DrawString`. [Launcher/Program.cs:129,162-169]
-- `shrink:` run start and pick exist twice. `Run NewRun()` and `int Take(Run, int)`. [Server/src/HsServer/Lobby/ArenaDrafts.cs:188-193,214-216,306-310,324-326]
-- `shrink:` five copies of "find option, pass it on". One loop over the option names, which also fixes the `--*-port` gap. [Server/src/HsServer/Tools/LocalRun.cs:53-62]
-- `yagni:` `--login`: every caller also passes `--door`, which already requires sign-in. Drop the flag. [Server/src/HsServer/Program.cs:50-52,75]
-- `delete:` bare-name fallback in `AskAsync`: the launcher's server always wants a sign-in. [Launcher/Program.cs:1202]
-- `delete:` `run-local.bat host <addr>`: its client cannot sign in any more. [Server/run-local.bat:33]
-- `delete:` `OlderPorts` and the plain-credential migration, once both players have run this launcher once. [Launcher/Program.cs:887,928,872-877]
-- `delete:` the in-game Arena-screen draft packets, which the code's own comment says do not work. Keep `Session()`. [Server/src/HsServer/Lobby/ArenaDrafts.cs:158-251, LobbySession.cs:298-327]
-- `stdlib:` hand-rolled query parser. `HttpUtility.ParseQueryString` (not built). [Server/src/HsServer/Admin/DraftWeb.cs:85-87]
-- `shrink:` leftovers: empty block [Shop/CommerceServer.cs:43,59]; `OpenHS-Server\Server` probe [Launcher/Program.cs:958]; `/Arena2014/` ignore line; `local.hs.recorder.cfg` in the payload; a misplaced summary [AccountStore.cs:94-97].
-
-net: -175 lines possible. The Mac path and the ratings stay: both were asked for.
+- Done: `NameFromToken` deleted (its refusals are now asserted on `NameForLogon`, in `LoginTests`); `RoundButton.Detail`
+  deleted; a run's start and a pick exist once (`ArenaDrafts.NewRun`, `Take`); `LocalRun` passes every option with a value
+  on in one loop, the ports too; `--login` is gone (an encrypted port means sign-in); the launcher sends no bare name;
+  `run-local.bat host` is gone; the empty block in `CommerceServer`, the `OpenHS-Server\Server` probe, the `/Arena2014/`
+  ignore line, the recorder's settings file in the payload and the misplaced summary in `AccountStore` are gone.
+- Kept, with the reason:
+  - `OlderPorts` and the plain-credential migration: they close what an older launcher left open on a router, and no
+    second PC has run this launcher yet.
+  - The in-game Arena-screen packets: without them the lobby would answer the game's own Arena button with a generic
+    reply, and what the game does with that has not been seen. Only their two duplicates are merged.
+  - The hand-written form parser in `DraftWeb`: the library one treats repeated and nameless fields differently, on input
+    from the network, to save two lines.
 
 ## 5. Only a person can test
 

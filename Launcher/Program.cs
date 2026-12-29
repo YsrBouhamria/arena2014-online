@@ -130,7 +130,6 @@ internal sealed class RoundButton : Button // (a real button: keyboard and scree
 {
     public bool Primary, Selected, Quiet;
     [System.ComponentModel.DefaultValue("")] public string Caption { get => Text; set => Text = value; }
-    [System.ComponentModel.DefaultValue("")] public string Detail { get => AccessibleDescription ?? ""; set => AccessibleDescription = value; }
     public new float Size = 11f;
     private bool hover, down;
 
@@ -163,14 +162,7 @@ internal sealed class RoundButton : Button // (a real button: keyboard and scree
         Color ink = !Enabled ? Theme.Dim : gold ? Theme.Back : Quiet && hover ? Theme.Gold : Theme.Ink;
         using var brush = new SolidBrush(ink);
         using var font = Theme.Font(Size, true, serif: Primary);
-        if (Detail.Length == 0) g.DrawString(Caption, font, brush, r, Theme.Centre);
-        else
-        {
-            using var small = Theme.Font(9f);
-            using var dim = new SolidBrush(!Enabled ? Theme.Dim : gold ? Color.FromArgb(70, 50, 20) : Theme.Dim);
-            g.DrawString(Caption, font, brush, new RectangleF(r.X, r.Y + 6, r.Width, r.Height / 2), Theme.Centre);
-            g.DrawString(Detail, small, dim, new RectangleF(r.X + 8, r.Y + r.Height / 2, r.Width - 16, r.Height / 2 - 6), Theme.Centre);
-        }
+        g.DrawString(Caption, font, brush, r, Theme.Centre);
         if (Focused && ShowFocusCues) Theme.Focus(g, w, h);
     }
 }
@@ -816,6 +808,30 @@ internal sealed class MainForm : Form
             SetMode(hosting);
             Say("");
         });
+        yield return ("Licence and source code", ShowLicence);
+    }
+
+    // AGPL: whoever has this program can have its source. It is inside (package.sh: Server/source.zip in server.zip).
+    private void ShowLicence()
+    {
+        const string title = "Licence and source code", text = "Arena 2014 is free software under the GNU Affero General Public License, version 3, " +
+            "without any warranty. It is a fork of OpenHS-Server (github.com/Renovice/OpenHS-Server).\n\nIts source code is inside this program. ";
+        using Stream packed = typeof(MainForm).Assembly.GetManifestResourceStream("server.zip");
+        using ZipArchive zip = packed == null ? null : new ZipArchive(packed);
+        if (zip?.GetEntry("Server/source.zip") is not { } source)
+        {
+            MessageBox.Show(this, text + "This copy was built without it: ask whoever gave it to you.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        string file = Path.Combine(home, "arena2014-source.zip");
+        if (MessageBox.Show(this, text + "OK puts it here:\n" + file, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+        try
+        {
+            Directory.CreateDirectory(home);
+            source.ExtractToFile(file, overwrite: true);
+            Process.Start("explorer.exe", $"/select,\"{file}\"");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Note("Not unpacked: " + e.Message + "."); }
     }
 
     private void SetMode(bool host)
@@ -998,8 +1014,7 @@ internal sealed class MainForm : Form
     {
         if (Environment.GetEnvironmentVariable("ARENA2014_PACKED") == "1") return null; // (to try the server inside this program from the repository)
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            foreach (string candidate in new[] { Path.Combine(dir.FullName, "Server"), Path.Combine(dir.FullName, "OpenHS-Server", "Server") })
-                if (File.Exists(Path.Combine(candidate, "run", "HsServer.exe"))) return candidate;
+            if (Path.Combine(dir.FullName, "Server") is var candidate && File.Exists(Path.Combine(candidate, "run", "HsServer.exe"))) return candidate;
         return null;
     }
 
@@ -1152,7 +1167,7 @@ internal sealed class MainForm : Form
         {
             WorkingDirectory = serverDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
         };
-        foreach (string a in new[] { "local", "--no-client", "--rules", "sabber", "--host", HostAddress, "--login", "--door" }) info.ArgumentList.Add(a);
+        foreach (string a in new[] { "local", "--no-client", "--rules", "sabber", "--host", HostAddress, "--door" }) info.ArgumentList.Add(a);
         if (OtherHome is { Length: > 0 }) { info.ArgumentList.Add("--state"); info.ArgumentList.Add(Path.Combine(home, "state")); } // (its own accounts)
         server = Process.Start(info);
         Job.Add(ServerJob, server); // (ends with this program, also when it crashes or is killed: no hidden server with an open port)
@@ -1354,7 +1369,7 @@ internal sealed class MainForm : Form
     // ---------------------------------------------------------------- the draft
 
     // a draft command as the signed-in player
-    private Task<string> AskAsync(string command) => SendAsync($"{(Credential(ServerKey) is { Length: > 0 } c ? c : PlayerName)}\t{command}");
+    private Task<string> AskAsync(string command) => SendAsync($"{Credential(ServerKey)}\t{command}");
 
     private async Task<string> SendAsync(string line)
     {

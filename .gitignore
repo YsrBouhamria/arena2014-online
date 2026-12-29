@@ -16,7 +16,7 @@ TestResults/
 /RESEARCH/
 *.jsonl
 # Arena 2014: built launcher and the bundles packed into it (made locally from the loader, the plugin and the built server)
-/Arena2014/
 /Arena2014-build/
 /Launcher/payload.zip
 /Launcher/server.zip
+/Server/source.zip
