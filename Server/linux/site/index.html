@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Arena 2014</title>
+<meta name="description" content="Draft thirty cards from 2014 and play them against other people, until twelve wins or three losses.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23221b17'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f4ca68' stroke-width='2'/%3E%3Cpath d='M11 21l5-11 5 11M13 17.500h6' fill='none' stroke='%23f4ca68' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: dark; --back: #110e0d; --panel: #221b17; --field: #362c25; --line: #5c4a38; --gold: #f4ca68; --deep: #b8842e; --ink: #f4ede0; --dim: #c0b39f; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); font: 17px/1.6 "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(60rem 40rem at 85% -5%, #3a2618, transparent 70%) no-repeat, radial-gradient(50rem 40rem at 0% 30%, #2a1c13, transparent 70%) no-repeat, var(--back); }
+main { max-width: 62rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+h1, h2, h3, .big { font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(2.6rem, 8vw, 4.4rem); margin: 0 0 1rem; color: var(--gold); }
+h2 { font-size: 1.8rem; color: var(--gold); margin: 4rem 0 1.25rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.2rem; margin: 0 0 .25rem; }
+p { margin: 0 0 1rem; max-width: 40rem; }
+a { color: var(--gold); }
+a:focus-visible, summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3rem; align-items: center; padding: 4.5rem 0 1rem; }
+.hero p:not(.small) { font-size: 1.2rem; }
+.get { display: inline-block; margin: .75rem 0; padding: .9rem 2rem; border-radius: 12px; border: 2px solid #f7d88a; text-decoration: none; color: #1b130a;
+  font: 700 1.35rem "Palatino Linotype", Palatino, Georgia, serif; background: linear-gradient(var(--gold), var(--deep)); }
+.get:hover { filter: brightness(1.08); }
+.small { color: var(--dim); font-size: .92rem; }
+.fan { display: flex; justify-content: center; padding: 1.5rem 0; }
+.fan div { flex: 0 1 8.6rem; aspect-ratio: 5 / 7; margin: 0 -.15rem; padding: .75rem .6rem; line-height: 1.35; font-size: .98rem; border-radius: 14px; border: 2px solid var(--deep); text-align: center;
+  display: flex; flex-direction: column; justify-content: center; background: linear-gradient(160deg, #4a3826, var(--panel) 60%); box-shadow: 0 10px 28px #000a; }
+.fan div:nth-child(1) { transform: rotate(-6deg) translateY(.5rem); }
+.fan div:nth-child(2) { z-index: 1; transform: translateY(-.8rem); }
+.fan div:nth-child(3) { transform: rotate(6deg) translateY(.5rem); }
+.big { font-size: 3.4rem; color: var(--gold); font-weight: 700; }
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; display: grid; gap: 1rem; }
+.steps li { counter-increment: s; position: relative; padding: 1.25rem 1.25rem 1.25rem 4.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.steps li::before { content: counter(s); position: absolute; left: 1.25rem; top: 1.2rem; width: 2.3rem; height: 2.3rem; border-radius: 50%; border: 2px solid var(--deep);
+  display: grid; place-items: center; color: var(--gold); font: 700 1.15rem Georgia, serif; }
+.steps p:last-child { margin-bottom: 0; }
+b { color: #fff; }
+code { font: .88em Consolas, monospace; background: var(--field); padding: .15em .4em; border-radius: 5px; overflow-wrap: anywhere; }
+details { border-bottom: 1px solid var(--line); padding: .9rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+details p { margin: .6rem 0 0; }
+footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+@media (max-width: 52rem) { .hero { grid-template-columns: 1fr; gap: 1rem; padding-top: 2.5rem; } }
+@media (max-width: 26rem) { .fan div { font-size: .85rem; padding: .5rem .35rem; } .big { font-size: 2.3rem; } .steps li { padding: 4.25rem 1.1rem 1.1rem; } }
+</style>
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <div>
+    <h1>Arena 2014</h1>
+    <p>Draft thirty cards from Hearthstone's first year, then play them against other people. It is free, and there is nothing to buy.</p>
+    <a class="get" href="Arena2014.exe" download>Download for Windows</a>
+    <p class="small">Version {{VERSION}}, {{SIZE}} MB. You need Hearthstone installed through Battle.net and about 15 GB of free space.</p>
+  </div>
+  <div class="fan">
+    <div><span class="big">30</span>picks, one of three each time</div>
+    <div><span class="big">12</span>wins, and your run is complete</div>
+    <div><span class="big">3</span>losses, and the deck is gone</div>
+  </div>
+</header>
+
+<h2>How to start</h2>
+<ol class="steps">
+  <li><h3>Have Hearthstone installed</h3>
+    <p>Install it through Battle.net and let it update. This works with version <b>{{GAME}}</b>. The launcher makes its own copy of the game, so your normal Hearthstone stays as it is.</p></li>
+  <li><h3>Open Arena2014.exe</h3>
+    <p>Windows may warn about an unknown app, because the program is not signed. If you trust the person who sent you here, choose <b>More info</b>, then <b>Run anyway</b>.</p></li>
+  <li><h3>Go online</h3>
+    <p>Choose <b>Play online</b>, type a name and a new password, and press <b>Go online</b>. That makes your account here. Use a password you use nowhere else, and never your Battle.net one. The first time, the game is copied, which takes several minutes.</p></li>
+  <li><h3>Draft, then press PLAY</h3>
+    <p>Pick a hero and thirty cards. PLAY opens Hearthstone and takes you straight to your starting hand. You get the player closest to your rating, or a computer opponent when nobody is there within 30 seconds.</p></li>
+</ol>
+
+<h2>Play a friend</h2>
+<p>One of you presses <b>Invite a friend</b> and sends the line it copies. The other opens the launcher, chooses <b>Join a friend</b>, and the invite is filled in. Then you both press PLAY. Games between friends do not change your rating.</p>
+
+<h2>Good to know</h2>
+<details><summary>Is this allowed?</summary>
+  <p>Not by Blizzard. This is a fan project that changes a copy of the game, and Blizzard's terms do not permit that. It never asks for your Battle.net account, but playing is at your own risk.</p></details>
+<details><summary>What does the server keep about me?</summary>
+  <p>Your name, a salted hash of your password (not the password itself), your decks, results and rating. There is no email address, no advertising and no tracking.</p></details>
+<details><summary>Hearthstone got an update and it stopped working</summary>
+  <p>The server has to be updated for each new version of the game. Look here for a new download. Afterwards, let Battle.net update your game and choose <b>Menu</b>, then <b>Update the game copy</b>.</p></details>
+<details><summary>I forgot my password</summary>
+  <p>Ask the person who sent you here. They can give you a new one.</p></details>
+<details><summary>Can I play on a Mac or a phone?</summary>
+  <p>Not from here at the moment. The download is for 64-bit Windows.</p></details>
+<details><summary>How do I remove it?</summary>
+  <p>Delete the folder <code>%LOCALAPPDATA%\Arena2014</code> and the file you downloaded. Your normal Hearthstone is not touched.</p></details>
+<details><summary>How do I check the download?</summary>
+  <p>Its SHA-256 is <code>{{SHA}}</code></p></details>
+
+<footer class="small">
+  <p>Hearthstone is a trademark of Blizzard Entertainment. This project is not affiliated with or endorsed by Blizzard, and no game files are offered here.</p>
+  <p>The program is free software under the AGPL-3.0: <a href="source.zip" download>source code</a>. It is based on <a href="https://github.com/Renovice/OpenHS-Server" rel="noreferrer">OpenHS-Server</a>.</p>
+</footer>
+
+</main>
+</body>
+</html>

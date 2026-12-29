@@ -102,6 +102,12 @@ stay, on the same machine: copy one elsewhere now and then. **The server's key i
 every invite is worth nothing**, and whoever has it can pose as your server.
 The server's log: `journalctl -u arena2014`.
 
+A page that tells people how to play, with the download: `Server/linux/site/publish.sh SSH-NAME SITE-NAME` (Caddy, HTTPS by itself, ports 80 and
+443; again after every `Launcher/package.sh`).
+
+After a Hearthstone update: export the card data of the new version, then `Server/linux/package.sh` and the install line again, or players
+with the updated game do not match the server.
+
 A whole match against any running server, by its invite (two accounts named `test-...` stay there, nothing is rated):
 `ARENA2014_TEST_INVITE=<invite> dotnet test Server/tests/HsServer.Tests --filter "FullyQualifiedName~server_of_an_invite"`
 

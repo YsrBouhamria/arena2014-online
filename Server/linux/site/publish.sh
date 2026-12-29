@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Puts the website (this page, the launcher, its source) on the server's machine. Again after every Launcher/package.sh.
+# usage: Server/linux/site/publish.sh SSH-NAME SITE-NAME     SITE-NAME = a domain that points there; without one,
+#        1-2-3-4.sslip.io works for the address 1.2.3.4 (Caddy gets the certificate for it by itself)
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+[ $# = 2 ] || { sed -n 2,5p "$0"; exit 1; }
+[[ "$2" =~ ^[a-z0-9.-]+$ ]] || { echo "Not a site name: $2"; exit 1; }
+exe=Arena2014-build/Arena2014.exe
+[ -s Launcher/online.txt ] && [ "$exe" -nt Launcher/online.txt ] || { echo "Launcher/online.txt first, then Launcher/package.sh"; exit 1; }
+address="$(sed -E 's#^arena2014://([^:]+):.*#\1#' Launcher/online.txt | tr -d '\r\n')"
+out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
+cp "$exe" "$out/Arena2014.exe"; cp Server/source.zip "$out/source.zip"
+version="$(sed -nE 's#.*<Version>(.*)</Version>.*#\1#p' Server/Version.props)"
+game="$(ls -d Server/data/dbf-* | sed -E 's#.*/dbf-([0-9.]+).*#\1#' | sort -V | tail -1)"
+sha="$(sha256sum "$exe" | cut -d' ' -f1)"
+sed -e "s/{{VERSION}}/$version/; s/{{GAME}}/$game/; s/{{SHA}}/$sha/; s/{{SIZE}}/$(( $(stat -c %s "$exe") / 1000000 ))/" Server/linux/site/index.html > "$out/index.html"
+cat > "$out/Caddyfile" <<EOF
+{
+	admin off
+}
+$2 {
+	root * /var/www/arena2014
+	encode gzip
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	file_server
+}
+http://$address {
+	redir https://$2{uri}
+}
+EOF
+ssh "$1" 'rm -rf /root/site && mkdir /root/site'
+scp -q "$out"/* "$1:/root/site/"
+ssh "$1" 'set -e
+command -v caddy >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get -qq update; apt-get -qq install -y caddy >/dev/null; }
+install -m 644 /root/site/Caddyfile /etc/caddy/Caddyfile; rm /root/site/Caddyfile
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { echo "Caddy does not take the configuration"; exit 1; }
+chmod 755 /root/site; chmod 644 /root/site/*
+mkdir -p /var/www; rm -rf /var/www/arena2014.old; [ ! -d /var/www/arena2014 ] || mv /var/www/arena2014 /var/www/arena2014.old
+mv /root/site /var/www/arena2014; rm -rf /var/www/arena2014.old
+if ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; fi
+systemctl enable -q caddy; systemctl restart caddy'
+echo "https://$2  (version $version, game $game)"
