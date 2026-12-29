@@ -251,7 +251,7 @@ internal sealed class RunBoard : Label // (a label: its Text is what a screen re
     public void Set(int won, int lost)
     {
         (wins, losses) = (won, lost);
-        Text = $"{won} wins, {lost} losses";
+        Text = $"{won} {(won == 1 ? "win" : "wins")}, {lost} {(lost == 1 ? "loss" : "losses")}";
         Invalidate();
     }
 
@@ -1737,7 +1737,7 @@ internal sealed class MainForm : Form
     {
         int n = keyData is >= Keys.D1 and <= Keys.D3 ? keyData - Keys.D1 : keyData is >= Keys.NumPad1 and <= Keys.NumPad3 ? keyData - Keys.NumPad1 : -1;
         if (n < 0 || !draftPage.Visible || !picks[n].Visible) return base.ProcessCmdKey(ref msg, keyData);
-        picks[n].PerformClick();
+        if (((long)msg.LParam & 1 << 30) == 0) picks[n].PerformClick(); // (not for a key held down: it would go on picking, unseen)
         return true;
     }
 

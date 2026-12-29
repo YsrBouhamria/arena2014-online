@@ -124,12 +124,12 @@ screen reader gets. Nothing in this group has been clicked or typed in the windo
 7. **One launcher per profile**: a second start brings the first window forward and ends. Switching from hosting to
    joining stops the server this window started and closes its router port. `SaveSettings` no longer throws.
    [Seen: the second start on one profile ended by itself within 8 s and the first stayed; one on another profile stayed open.
-   Host-to-join: read.]
+   Whether the first window really comes forward, and host-to-join: read, not seen.]
 8. **Other mods are not copied** with the game: done in 2.0.0 (`GameCopy.NotTheGame`, the same list as `setup.bat`). [`GameCopyTests`.]
 9. **Screen readers and keyboard.** The chosen tile says ", selected"; a card's name carries cost and stats; the deck list
    and the run's record have a text (both were drawn only, and the record's older name never reached a screen reader);
-   1, 2 and 3 take a draft choice, said under the heading. [Seen through the accessibility interface: "Join a friend, selected",
-   "Piloted Shredder, cost 4, Neutral Minion, 4 / 3, ...", "Your deck: 2 Mana Wyrm cost 1, ...", "2 wins, 1 losses";
+   1, 2 and 3 take a draft choice (a key held down takes one), said under the heading. [Seen through the accessibility interface: "Join a friend, selected",
+   "Piloted Shredder, cost 4, Neutral Minion, 4 / 3, ...", "Your deck: 2 Mana Wyrm cost 1, ...", "2 wins, 1 loss";
    the window looks as before. The keys: read, need the window. No pass with Narrator itself.]
 10. **Mac**, only changes that cannot be worse than before: the Mac's own `/usr/bin/perl` first, the one in the PATH if it
     lacks what is needed; a line before `codesign`; the launcher is written into `~/Arena2014` and copied to the Desktop,
@@ -139,8 +139,8 @@ screen reader gets. Nothing in this group has been clicked or typed in the windo
     the setup found. `perl -c` on the tunnel script. The mod loader's download name answers at GitHub (not downloaded).]
     Still **[needs test]** on a real Mac: all of it running, whether the system Perl has `X509_get_X509_PUBKEY`, Apple Silicon.
 
-Open in this group: a click-through of 2.0.2 in its window (the locked boxes, keys 1/2/3, host then join, a changed name
-and its lobby, the folder picker), and the two items that need a router with UPnP (4) or an antivirus (2).
+Open in this group: a click-through of 2.0.2 in its window (the locked boxes, keys 1/2/3, a second start bringing the
+first window forward, host then join, a changed name and its lobby, the folder picker), and the two items that need a router with UPnP (4) or an antivirus (2).
 
 ## 4. Cleanup
 
