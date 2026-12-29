@@ -180,7 +180,8 @@ Docs and licence:
   Version 2.0.5 adds the licence files of the loader's MIT-licensed parts, downloaded from each project at the version
   used here (`LICENSES-MIT.txt`). Two are not tied to a version: the original Harmony's (tag v2.0.4.0) and Mono's own
   (`LICENSE-Mono.txt`, the head of Unity's main branch).
-  Open: UniTask's licence file is not there yet, and HsRecorder has none to add: its repository has no licence file.
+  Version 2.0.6 adds UniTask's (the head of its main branch: the files here name no version).
+  Open: HsRecorder has no licence file to add, its repository has none.
   `HsRecorder.dll` is still a binary from the original project without its source here; the public repository has the
   source of the same version (1.7.0), but not the commit the file names. `GET /files` (18 MB for a Mac's setup) still has 60 s for everything: too little on a slow connection.
 - `test.bat` and README say that 72 tests fail without the recordings; `admin.bat` is packed next to the server; ADMIN.md

@@ -9,10 +9,9 @@ passed on as the upstream project (github.com/Renovice/OpenHS-Server) ships it:
 - Unstripped Mono class libraries (BepInEx\unstripped_corlib): MIT licence, see LICENSE-Mono.txt.
   Source: github.com/Unity-Technologies/mono (the build Unity uses)
   Newtonsoft.Json.dll in the same folder: MIT licence, see LICENSES-MIT.txt.
-  UniTask.dll and UniTask.Linq.dll in the same folder: MIT licence. Source: github.com/Cysharp/UniTask
+  UniTask.dll and UniTask.Linq.dll in the same folder: MIT licence, see LICENSES-MIT.txt.
+  Source: github.com/Cysharp/UniTask
 - HsRecorder.dll (BepInEx\plugins, in the server's files only): the upstream project's recorder, used once to read
   the card data from your own copy of the game. Source: github.com/Renovice/OpenHS-Recorder
   (version 1.7.0, as this file; the commit this file names, ba3cb62, is not in the public repository).
   That repository has no licence file; it only says that the recorder is part of the OpenHS project.
-
-Not here yet: UniTask's licence file. It is at the address above.
