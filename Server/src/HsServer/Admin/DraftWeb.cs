@@ -131,8 +131,13 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
                         else if (!File.Exists(source)) await SendAsync(stream, "404 Not Found", "text/plain", "This server runs from its source folder: ask its host for a copy."u8.ToArray(), ct);
                         else if (!Sending.Wait(0)) await SendAsync(stream, "503 Service Unavailable", "text/plain", "busy: try again in a minute"u8.ToArray(), ct);
                         else
-                            try { await SendAsync(stream, "200 OK", "application/zip", await File.ReadAllBytesAsync(source, ct), ct); }
+                        {
+                            // (its own time: 17 MB over a home connection can take minutes; the 30 s above are for the request)
+                            using var slow = CancellationTokenSource.CreateLinkedTokenSource(outer);
+                            slow.CancelAfter(TimeSpan.FromMinutes(10));
+                            try { await SendAsync(stream, "200 OK", "application/zip", await File.ReadAllBytesAsync(source, ct), slow.Token); }
                             finally { Sending.Release(); }
+                        }
                         break;
                     default:
                         await SendAsync(stream, "404 Not Found", "text/plain", "not found"u8.ToArray(), ct);
@@ -456,10 +461,12 @@ function showLobby(text) {
 }
 $('source').onclick = async e => { // (a plain link could not send the sign-in)
   e.preventDefault();
-  const reply = await fetch('/source', { headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
-  if (!reply.ok) { $('licence').append(' ' + await reply.text()); return; }
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(await reply.blob()); link.download = 'arena2014-source.zip'; link.click();
+  try {
+    const reply = await fetch('/source', { headers: cred ? { Authorization: 'Bearer ' + cred } : {} });
+    if (!reply.ok) throw new Error(await reply.text());
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await reply.blob()); link.download = 'arena2014-source.zip'; link.click();
+  } catch (err) { $('licence').append(' Not downloaded: ' + err.message + '.'); }
 };
 $('lcreate').onclick = () => lobby('create');
 $('ljoin').onclick = () => { if ($('lcode').value.trim()) lobby('join ' + $('lcode').value.trim()); };

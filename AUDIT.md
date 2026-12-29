@@ -179,7 +179,7 @@ Docs and licence:
   [The zips: listed after packaging, see "Checked" below. The menu line: compiled, not clicked.]
   Open: the copyright notices of the MIT-licensed parts of the loader and HsRecorder's own licence are not in the
   package (they need a download; the NOTICE says where they are). `HsRecorder.dll` is still a binary from the original
-  project without its source here.
+  project without its source here. `GET /files` (18 MB for a Mac's setup) still has 60 s for everything: too little on a slow connection.
 - `test.bat` and README say that 72 tests fail without the recordings; `admin.bat` is packed next to the server; ADMIN.md
   has the `arena` commands and `--host`, `--door`, `--state`; the usage text names this fork's options.
 
@@ -204,7 +204,9 @@ and the licence texts, and nothing from the state, log, run or card-data folders
 LICENSE; `payload.zip` has the two licence texts and no recorder settings. The built server, started with `local`,
 `--door` and all seven port options on this PC only: every port moved, a bare name was refused ("sign in first"), a
 whole draft ran, `GET /source` gave 403 without a sign-in and, with one, the same bytes as the packed file; the page
-has the licence line. Not done: the menu line clicked, the link clicked in a browser, a game started with Hearthstone
+has the licence line. The same download at 300 KB/s took 55 s and arrived whole; on this PC that does not show
+that the send's own time limit (10 minutes, apart from the request's 30 s) is what a slow connection needs: the system
+takes the whole file at once here. Not done: the menu line clicked, the link clicked in a browser, a game started with Hearthstone
 itself against this version (the bot players of `ServerProcessTests` play a whole game), and the Mac script on a Mac.
 
 ## 5. Only a person can test
