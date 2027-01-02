@@ -39,7 +39,7 @@ What it adds:
 
 - **Friendly lobbies** (`Game/ArenaLobbies.cs`): one player creates a lobby and shares its 5-character code; the two
   players in a lobby are only matched with each other and wait for each other without a time limit, also before the friend has joined. Players outside a
-  lobby use the open queue (see Ratings; the computer after 30 seconds alone).
+  lobby use the open queue (see Ratings) and wait there until someone comes.
 
 - **Accounts with a password** (`Lobby/Logins.cs`): a server that is open to the network (`--host <address>`, or
   `--door` on this PC) asks every player to sign in. A name is registered with a password (8+ characters, stored as a
@@ -65,7 +65,7 @@ of the original project's tests fail: they need its author's private recordings,
   are not rated. The draft command `rating` shows a player's own, in the
   launcher and on the web page; `ladder` (best ten) is on the web page only. The queue pairs the closest first and accepts a wider gap
   the longer a player waits. Each win and each loss two runs differ by counts as 150 rating points (`Matchmaker.Apart`): the same record at once,
-  2-0 against 1-0 after about three seconds, anyone after 29, and the computer only when nobody is there.
+  2-0 against 1-0 after about three seconds, anyone after 29. Who is alone goes on waiting; only a server without `--host`, for one PC, plays the computer.
 
 - **Turn timer and reconnect** (`Game/PvpGame.cs`): a two-player game from the queue or a lobby times each turn like the
   live game (45, 55, then 75 seconds, the rope for the last 19; after a turn that ran out untouched the next one is

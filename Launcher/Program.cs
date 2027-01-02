@@ -1611,7 +1611,7 @@ internal sealed class MainForm : Form
             : versionNote.Length > 0 ? versionNote
             : full ? "You are in one lobby. When both of you have pressed PLAY, the match starts."
             : m.Success ? $"Send them the invite. Lobby code: {m.Groups[1].Value}.\nYou can press PLAY already: the game waits for your friend."
-            : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the closest match here, or a computer opponent after 30 seconds.";
+            : "Invite someone and you two are matched with each other. Without a friend, PLAY finds the closest match here. It searches until someone comes.";
         inviteFriend.Caption = m.Success ? "Copy invite" : "Invite a friend";
         inviteFriend.Visible = !full;
         haveCode.Visible = !m.Success;
@@ -1660,7 +1660,7 @@ internal sealed class MainForm : Form
         try
         {
             string top = await AskAsync("ladder");
-            MessageBox.Show(this, top.StartsWith("error:") ? Problem(top) : top + "\n\nOnly games found with PLAY count, not those in a friend's lobby or against the computer.", "The best on this server", MessageBoxButtons.OK, MessageBoxIcon.None);
+            MessageBox.Show(this, top.StartsWith("error:") ? Problem(top) : top + "\n\nOnly games found with PLAY count, not those in a friend's lobby.", "The best on this server", MessageBoxButtons.OK, MessageBoxIcon.None);
         }
         catch (Exception e) when (e is SocketException or IOException) { Note("No answer: " + e.Message + "."); }
     }

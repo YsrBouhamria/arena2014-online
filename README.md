@@ -78,7 +78,7 @@ The same invite goes on working another day, as long as the host's address stays
 | | Who you play | Rated |
 |---|---|---|
 | **In a lobby** | Only each other. PLAY waits for your friend for as long as it takes | No |
-| **Without a lobby** | The player on this server with the closest record and rating, or the computer after 30 seconds alone | Yes, against a player |
+| **Without a lobby** | The player on this server with the closest record and rating. PLAY searches until someone comes: there is no computer opponent | Yes |
 
 Turns are timed like the live game (75 seconds at most). If a connection drops, that player has 120 seconds to come back.
 

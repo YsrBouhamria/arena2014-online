@@ -56,7 +56,7 @@ internal sealed class Matchmaker(
 
         // local addition (friend play): with the server open to the network (run-local.bat host <address>), two players who
         // queue for the Arena are matched against each other, the nearest record and rating first (Apart; the allowed distance
-        // grows while they wait: RatingReach); a player nobody joins within FriendWaitSeconds plays the AI.
+        // grows while they wait: RatingReach). Who is alone goes on waiting: no computer opponent.
         // Players who share a lobby (ArenaLobbies) are only matched with each other and wait for each other without a limit, also
         // when the friend has yet to join it (the launcher's PLAY searches as soon as the game is open).
         if (engine != null && engine.Rules == RulesEngine.Sabber && engine.Arena &&
@@ -76,13 +76,12 @@ internal sealed class Matchmaker(
         Waiting other = waiting.Enqueue(lobby ?? "", me, w => Distance(me, w, lobby != null));
         if (other != null) { await StartTwoPlayersAsync(other, me, rated: lobby == null); return; }
         Log.Info("matchmaking", lobby != null ? $"{name ?? "?"} waits for the other player of lobby {lobby}"
-            : $"{name ?? "?"} waits up to {FriendWaitSeconds} s for another Arena player");
+            : $"{name ?? "?"} waits for another Arena player");
         _ = Task.Run(() => WaitAsync(me, lobby));
     }
 
     internal bool Waits(string player) => waiting.Has(w => w.Session.Open && player.Equals(w.Queued.Player?.Name, StringComparison.OrdinalIgnoreCase));
 
-    private const int FriendWaitSeconds = 30;
     private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, (int Wins, int Losses) Record, DateTime Since);
     private readonly PairQueue<Waiting> waiting = new();
 
@@ -91,10 +90,10 @@ internal sealed class Matchmaker(
     internal static double Apart(int rating, (int Wins, int Losses) record, int otherRating, (int Wins, int Losses) other) =>
         Math.Abs(rating - otherRating) + 150 * (Math.Abs(record.Wins - other.Wins) + Math.Abs(record.Losses - other.Losses));
 
-    /// <summary>How far apart two players may be after the longer of the two waits: 100, 20 more each second, and anyone at
-    /// the end (a player far away is a better opponent than the computer).</summary>
+    /// <summary>How far apart two players may be after the longer of the two waits: 100, 20 more each second, and anyone
+    /// after 29 s (a player far away is a better opponent than none).</summary>
     internal static double RatingReach(double waitedSeconds) =>
-        waitedSeconds >= FriendWaitSeconds - 1 ? double.PositiveInfinity : 100 + 20 * Math.Max(0, waitedSeconds);
+        waitedSeconds >= 29 ? double.PositiveInfinity : 100 + 20 * Math.Max(0, waitedSeconds);
 
     private static double? Distance(Waiting me, Waiting other, bool lobby)
     {
@@ -106,7 +105,7 @@ internal sealed class Matchmaker(
     }
 
     // Each second: a player who went into or out of a lobby meanwhile waits there instead. In the open queue: look again, as the
-    // allowed distance grows; nobody came: the AI.
+    // allowed distance grows, until someone comes or the player leaves.
     private async Task WaitAsync(Waiting me, string lobby)
     {
         try
@@ -119,17 +118,9 @@ internal sealed class Matchmaker(
                     if (waiting.Remove(me) && me.Session.Open) await QueueAsync(me with { Since = DateTime.UtcNow });
                     return;
                 }
-                if (lobby != null)
-                {
-                    if (me.Session.Open && waiting.Has(w => w == me)) continue;
-                    waiting.Remove(me);
-                    return;
-                }
-                bool last = (DateTime.UtcNow - me.Since).TotalSeconds >= FriendWaitSeconds;
-                if (me.Session.Open && waiting.Retry(me, w => Distance(me, w, false)) is { } other) { await StartTwoPlayersAsync(other, me, rated: true); return; }
-                if (!last && me.Session.Open) continue; // (paired by the other one meanwhile: the last look finds that out)
-                if (waiting.Remove(me) && me.Session.Open) await StartAsync(me.Session, me.RequestId, me.Queued, me.Engine, null);
-                return;
+                if (!me.Session.Open) { waiting.Remove(me); return; }
+                if (!waiting.Has(w => w == me)) return; // paired by the other one, or left the queue
+                if (lobby == null && waiting.Retry(me, w => Distance(me, w, false)) is { } other) { await StartTwoPlayersAsync(other, me, rated: true); return; }
             }
         }
         catch (Exception e) { Log.Error("matchmaking", "starting the game failed: " + e); }

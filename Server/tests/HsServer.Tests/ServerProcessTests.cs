@@ -226,7 +226,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     public async Task Players_with_the_same_record_are_matched_first()
     {
         string state = Path.Combine(Path.GetTempPath(), "hs-server-" + Guid.NewGuid().ToString("N"));
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         CancellationToken ct = cts.Token;
         var server = await Server.StartAsync(state, ct);
         var players = new List<LobbyClient>();
@@ -255,6 +255,17 @@ public class ServerProcessTests(ITestOutputHelper output)
             Assert.Equal(2, pairs.Length);
             Assert.True(pairs[0].Contains("Ann (") && pairs[0].Contains("Cid ("), pairs[0]);
             Assert.True(pairs[1].Contains("0-0, 1000)") && pairs[1].Contains("1-0, 1000)"), pairs[1]);
+            // nobody there: no computer opponent after 30 s; who comes later is the match
+            string eve = await server.SignUpAsync("Eve"), fay = await server.SignUpAsync("Fay");
+            foreach (string w in new[] { eve, fay }) { Assert.Contains("deck ready", await server.AskAsync(w, "auto")); players.Add(await LobbyClient.LogOnAsync(server.LobbyPort, w, ct)); }
+            await players[4].QueueAsync(ct);
+            Task<Ticket> alone = players[4].MatchedAsync(ct);
+            await Task.Delay(TimeSpan.FromSeconds(33), ct);
+            Assert.False(alone.IsCompleted);
+            await players[5].QueueAsync(ct);
+            await players[5].MatchedAsync(ct);
+            await alone;
+            Assert.Equal(3, server.Log.Split('\n').Count(l => l.Contains("two players: ")));
         }
         finally
         {

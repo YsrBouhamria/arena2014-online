@@ -447,7 +447,7 @@ function show(text, list) {
     $('head').textContent = 'Your ' + title(ready[1]) + ' deck is ready';
     $('sub').textContent = 'Record ' + ready[2] + ' wins, ' + ready[3] + ' losses. Three losses end the run.';
     msg = 'Go back to the Terminal window and press Return: the game opens and goes straight to your starting hand.\n\n' +
-          'In a lobby you wait for your friend. Without one, you get the nearest player, or the computer after 30 seconds.\n' +
+          'In a lobby you wait for your friend. Without one, you get the nearest player: the game searches until someone comes.\n' +
           'For the next match, press Play in the game.';
   } else if (picking && pick) {
     $('head').textContent = 'Pick ' + pick[1] + ' of 30'; $('sub').textContent = title(pick[2]) + '. Click the card you want.';

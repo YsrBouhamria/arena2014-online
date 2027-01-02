@@ -71,7 +71,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         Assert.True(From(1, 0) > Matchmaker.RatingReach(0) && From(1, 0) <= Matchmaker.RatingReach(3));   // the next one: seconds later
         Assert.True(From(2, 0, 1100) < From(1, 0) && From(1, 0) < From(2, 0, 1400));                      // both count
         Assert.True(From(1, 0) < From(0, 0) && From(1, 0) < From(1, 1) && From(1, 1) < From(0, 2));
-        Assert.True(From(11, 2, 2000) <= Matchmaker.RatingReach(30));                                     // rather than the computer
+        Assert.True(From(11, 2, 2000) <= Matchmaker.RatingReach(30));                                     // rather than nobody
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class ArenaLobbyTests(ITestOutputHelper output)
         Assert.Null(queue.Retry("high", From("high")));                    // 600 apart, 300 allowed
         Assert.Null(queue.Retry("mid", From("mid")));                      // already playing
         reach = Matchmaker.RatingReach(30);
-        Assert.Equal("low", queue.Retry("high", From("high")));            // at the end anyone is better than the computer
+        Assert.Equal("low", queue.Retry("high", From("high")));            // at the end anyone is better than nobody
         Assert.False(queue.Remove("high"));
     }
 

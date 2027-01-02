@@ -266,6 +266,8 @@ Version 2.0.13 (2026-12-29): the open queue matches by the run's wins and losses
 Version 2.0.14 (2026-12-29): a PC on another network could not look up the server's name (hours old then). The launcher now tries the server's
 number when the name fails in any way; the key is checked all the same. The website's download is the file of the GitHub release.
 
+Version 2.0.15 (2027-01-01): no computer opponent in the open queue any more. Who is alone goes on searching, without a limit.
+
 ## 5. Only a person can test
 
 - A second PC, on the same and on a newer game version than the host's.
