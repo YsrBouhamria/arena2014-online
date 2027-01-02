@@ -23,9 +23,19 @@ internal sealed class Matchmaker(
 
     public async Task HandleAsync(LobbySession session, Header header, BgsFrame frame, CancellationToken ct)
     {
+        if (header.MethodId == 3) // local addition: Cancel
+        {
+            // Without the QueueExit the client counts itself as queued for good: its next PLAY cancels again instead of searching
+            // (GamesMatchmakingApi.IsQueuedForMatchmaking). Already paired: nothing is removed, the MatchmakingResult ends the search.
+            Waiting left = waiting.Items().Select(w => w.Item).FirstOrDefault(w => w.Session == session);
+            bool gone = left != null && waiting.Remove(left);
+            await session.ReplyAsync(header, new NoData());
+            if (gone) await session.NotifyAsync(Lobby.BgsRoutes.MatchmakingListener, 2, new QueueExitNotification { RequestId = left.RequestId });
+            Log.Info("matchmaking", $"{session.Player?.Name ?? "?"} cancelled the search{(gone ? "" : ", but was not waiting any more")}");
+            return;
+        }
         if (header.MethodId != 1)
         {
-            waiting.RemoveWhere(w => w.Session == session); // local addition: left the queue
             Log.Warn("matchmaking", $"method {header.MethodId} not implemented");
             await session.ReplyAsync(header, new NoData());
             return;

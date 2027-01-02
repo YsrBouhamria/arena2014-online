@@ -259,6 +259,8 @@ public class ServerProcessTests(ITestOutputHelper output)
             string eve = await server.SignUpAsync("Eve"), fay = await server.SignUpAsync("Fay");
             foreach (string w in new[] { eve, fay }) { Assert.Contains("deck ready", await server.AskAsync(w, "auto")); players.Add(await LobbyClient.LogOnAsync(server.LobbyPort, w, ct)); }
             await players[4].QueueAsync(ct);
+            await players[4].CancelAsync(ct); // the real client only searches again once it was told that it left
+            await players[4].QueueAsync(ct);
             Task<Ticket> alone = players[4].MatchedAsync(ct);
             await Task.Delay(TimeSpan.FromSeconds(33), ct);
             Assert.False(alone.IsCompleted);
@@ -518,6 +520,16 @@ public class ServerProcessTests(ITestOutputHelper output)
             request.Options.CreationProperties.Attributes.Add(new BgsAttribute { Name = "type", Value = new Variant { IntValue = 30 } });
             request.Options.Players.Add(player);
             return CallAsync(BgsRoutes.Matchmaking, 1, request, ct);
+        }
+
+        // The Cancel button: the answer, then the QueueExit for the search that was entered.
+        public async Task CancelAsync(CancellationToken ct)
+        {
+            async Task<ulong> Told(uint method) => (await PushedAsync(f => f.Header.ServiceHash == BgsRoutes.MatchmakingListener && f.Header.MethodId == method, ct))
+                is var f && method == 1 ? f.Decode<QueueEntryNotification>().RequestId.Id : f.Decode<QueueExitNotification>().RequestId.Id;
+            ulong entered = await Told(1);
+            await CallAsync(BgsRoutes.Matchmaking, 3, new CancelMatchmakingRequest { RequestId = new RequestId { Id = entered } }, ct);
+            Assert.Equal(entered, await Told(2));
         }
 
         public async Task<Ticket> MatchedAsync(CancellationToken ct)

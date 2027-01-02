@@ -632,7 +632,8 @@ internal sealed class LobbySession
                 }
                 if (ex == null)
                 {
-                    Log.Warn(id, $"util {type} (system {system}) has no recording; answering GenericResponse");
+                    // ("raf", recruit a friend, comes with every login and needs no more: not a warning on the dashboard)
+                    (system == "raf" ? (Action<string, string>)Log.Info : Log.Warn)(id, $"util {type} (system {system}) has no recording; answering GenericResponse");
                     await UtilReplyAsync(h, InProcess(type));
                     return;
                 }
