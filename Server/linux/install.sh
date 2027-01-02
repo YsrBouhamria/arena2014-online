@@ -5,6 +5,7 @@
 # Keep other people's logins off this machine: any of them can use arena2014-admin.
 # Afterwards: arena2014-admin account list | account ban NAME | account unban NAME | account password NAME
 #             sudo arena2014-restore [BACKUP FILE]       lists the backups, or puts one back
+#             The dashboard: dashboard.cmd on your PC (it is on 127.0.0.1:1126 here, closed to the outside)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 [ $# -ge 1 ] || { echo "usage: sudo bash install.sh ADDRESS"; exit 1; }
@@ -40,7 +41,7 @@ StartLimitIntervalSec=0
 [Service]
 User=arena2014
 Environment=HS_MANAGED=/opt/arena2014/app/game DOTNET_NOLOGO=1
-ExecStart=/opt/arena2014/dotnet/dotnet /opt/arena2014/app/Server/run/HsServer.dll serve --rules sabber --engine --no-recording --state /var/lib/arena2014 --host $*
+ExecStart=/opt/arena2014/dotnet/dotnet /opt/arena2014/app/Server/run/HsServer.dll serve --rules sabber --engine --no-recording --state /var/lib/arena2014 --dashboard-port 1126 --host $*
 StateDirectory=arena2014
 StateDirectoryMode=0700
 UMask=0077

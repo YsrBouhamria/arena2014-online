@@ -262,6 +262,19 @@ public class ServerProcessTests(ITestOutputHelper output)
             Task<Ticket> alone = players[4].MatchedAsync(ct);
             await Task.Delay(TimeSpan.FromSeconds(33), ct);
             Assert.False(alone.IsCompleted);
+            // the dashboard: two matches, Eve searches, all are online; for this PC's own browser page only
+            using (var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.DashboardPort}") })
+            {
+                var now = System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("/data", ct))!;
+                Assert.Equal(6, now["online"]!.AsArray().Count);
+                Assert.Equal(2, now["games"]!.AsArray().Count);
+                Assert.Equal("Ann,Cid", string.Join(',', new[] { "one", "two" }.Select(k => (string)now["games"]![0]![k]!).Order()));
+                Assert.Equal("Eve", (string)now["searching"]![0]!["name"]!);
+                Assert.Contains("Arena 2014 server", await http.GetStringAsync("/", ct));
+                Assert.NotNull(System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("/history?hours=1", ct))!["points"]);
+                using var foreign = new HttpRequestMessage(HttpMethod.Get, "/data") { Headers = { Host = "evil.example" } };
+                Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await http.SendAsync(foreign, ct)).StatusCode);
+            }
             await players[5].QueueAsync(ct);
             await players[5].MatchedAsync(ct);
             await alone;
@@ -420,7 +433,7 @@ public class ServerProcessTests(ITestOutputHelper output)
     {
         public const string Password = "test-password-1";
         private static string Installed => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../run/HsServer.exe"));
-        public int LobbyPort, GamePort, DraftPort, WebPort, DoorPort;
+        public int LobbyPort, GamePort, DraftPort, WebPort, DoorPort, DashboardPort;
         private Process process = null!;
         private readonly StringBuilder log = new();
         private string before = "";
@@ -430,6 +443,7 @@ public class ServerProcessTests(ITestOutputHelper output)
         public static async Task<Server> StartAsync(string state, CancellationToken ct, Server? after = null)
         {
             var s = new Server { LobbyPort = after?.LobbyPort ?? FreePort(), GamePort = after?.GamePort ?? FreePort(), DraftPort = after?.DraftPort ?? FreePort(), WebPort = after?.WebPort ?? FreePort(), DoorPort = after?.DoorPort ?? FreePort(), before = after?.AllLogs ?? "" };
+            s.DashboardPort = after?.DashboardPort ?? FreePort();
             if (Network != null) s.DoorPort = 1125;
             var info = new ProcessStartInfo(Network == null ? "dotnet" : Installed) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
             if (Network == null) info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "HsServer.dll"));
@@ -438,6 +452,7 @@ public class ServerProcessTests(ITestOutputHelper output)
                 "serve", "--engine", "--rules", "sabber", "--no-recording", "--verbose",
                 "--host", Host, "--door", "--door-port", s.DoorPort.ToString(), "--state", state, "--lobby-port", s.LobbyPort.ToString(), "--game-port", s.GamePort.ToString(),
                 "--draft-port", s.DraftPort.ToString(), "--web-port", s.WebPort.ToString(), "--shop-port", FreePort().ToString(), "--admin-port", FreePort().ToString(),
+                "--dashboard-port", s.DashboardPort.ToString(),
             }) info.ArgumentList.Add(a);
             s.process = Process.Start(info)!;
             s.process.OutputDataReceived += (_, e) => { lock (s.log) s.log.Append(e.Data).Append('\n'); };

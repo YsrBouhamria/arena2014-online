@@ -80,6 +80,25 @@ internal sealed class Matchmaker(
         _ = Task.Run(() => WaitAsync(me, lobby));
     }
 
+    /// <summary>A two-player game ended (Admin/Dashboard.cs listens).</summary>
+    internal Action<Admin.FinishedGame> GameEnded;
+
+    internal sealed record Searcher(string Name, int Wins, int Losses, int Rating, double Seconds, bool Lobby);
+    internal List<Searcher> Searching() => waiting.Items().Where(w => w.Item.Session.Open).Select(w => new Searcher(w.Item.Queued.Player?.Name ?? "?",
+        w.Item.Record.Wins, w.Item.Record.Losses, w.Item.Rating, (DateTime.UtcNow - w.Item.Since).TotalSeconds, w.Key.Length > 0)).ToList();
+
+    internal sealed record Match(string One, string Two, string HeroOne, string HeroTwo, string StateOne, string StateTwo, int Turn, int? ToAct, double Seconds, string Kind);
+    private IEnumerable<GameAllocation> Going => allocations.All.Where(a => a.Seat == 1 && a.Pvp is { Resumable: true } || a.Pvp == null && a.Game is { Resumable: true });
+    internal int RunningCount => Going.Count();
+    internal List<Match> Running() => Going.OrderBy(a => a.GameHandle)
+        .Select(a =>
+        {
+            if (a.Pvp == null) return new Match(a.Player, "Computer", a.Engine?.Human.HeroCardId, a.Engine?.Opponent.HeroCardId, "playing", "playing", 0, null, 0, "Computer");
+            string other = allocations.All.FirstOrDefault(b => b.Pvp == a.Pvp && b.Seat == 2)?.Player;
+            return a.Pvp.Look() is not { } v ? new Match(a.Player, other, null, null, "no answer from the game", "no answer from the game", 0, null, 0, "")
+                : new Match(a.Player, other, v.HeroOne, v.HeroTwo, v.StateOne, v.StateTwo, v.Turn, v.ToAct, v.Seconds, a.Pvp.Result != null ? "Rated" : "Friendly");
+        }).ToList();
+
     internal bool Waits(string player) => waiting.Has(w => w.Session.Open && player.Equals(w.Queued.Player?.Name, StringComparison.OrdinalIgnoreCase));
 
     private sealed record Waiting(LobbySession Session, RequestId RequestId, QueueRequest Queued, EngineSetup Engine, int Rating, (int Wins, int Losses) Record, DateTime Since);
@@ -175,6 +194,7 @@ internal sealed class Matchmaker(
             pvp.Finished[1] = outcome => gameOver(b, outcome);
         }
         pvp.Result = ratings?.Rated(ga.Player, gb.Player, rated);
+        pvp.Ended = (winner, v) => GameEnded?.Invoke(new(DateTime.UtcNow, ga.Player, v.HeroOne, gb.Player, v.HeroTwo, winner, v.Turn, v.Seconds / 60, pvp.Result != null));
         pvp.Release = () => { allocations.Remove(ga); allocations.Remove(gb); };
         return pvp;
     }

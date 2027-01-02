@@ -35,7 +35,10 @@ internal sealed class SecureDoor
     public string Key => Pin.TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private readonly X509Certificate2 certificate;
     private readonly ConcurrentDictionary<IPAddress, int> open = new();
-    private int total;
+    private int total, turnedAway;
+    /// <summary>Open connections now, and how many were over a limit since the start (the dashboard shows both).</summary>
+    public int Connections => total;
+    public int TurnedAway => turnedAway;
 
     public SecureDoor(string keyFile, int port)
     {
@@ -87,7 +90,7 @@ internal sealed class SecureDoor
             int mine = open.AddOrUpdate(from, 1, (_, n) => n + 1), all = Interlocked.Increment(ref total);
             try
             {
-                if (mine > PerAddress || all > AtOnce) { Log.Debug("door", $"too many connections from {from}"); return; }
+                if (mine > PerAddress || all > AtOnce) { Interlocked.Increment(ref turnedAway); Log.Debug("door", $"too many connections from {from}"); return; }
                 client.NoDelay = true;
                 await using var tls = new SslStream(client.GetStream());
                 string hello;

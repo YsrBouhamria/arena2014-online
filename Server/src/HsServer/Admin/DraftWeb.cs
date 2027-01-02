@@ -158,7 +158,7 @@ internal sealed class DraftWeb(ArenaServer arena, int port)
         }
     }
 
-    private static async Task SendAsync(Stream stream, string status, string type, byte[] body, CancellationToken ct)
+    internal static async Task SendAsync(Stream stream, string status, string type, byte[] body, CancellationToken ct)
     {
         string head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\n" +
                       "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";

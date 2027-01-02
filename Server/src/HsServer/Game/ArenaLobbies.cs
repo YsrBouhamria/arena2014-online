@@ -118,6 +118,8 @@ internal sealed class PairQueue<T> where T : class
 
     public bool Has(Func<T, bool> match) { lock (waiting) return waiting.Exists(p => match(p.Item)); }
 
+    public List<(string Key, T Item)> Items() { lock (waiting) return waiting.ToList(); }
+
     public void RemoveWhere(Func<T, bool> match)
     {
         lock (waiting) waiting.RemoveAll(p => match(p.Item));

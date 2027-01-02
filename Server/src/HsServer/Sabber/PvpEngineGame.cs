@@ -40,6 +40,7 @@ internal sealed class PvpEngineGame(EngineSetup setup)
     public bool Started => game != null;
     public bool Over => game != null && game.State == State.COMPLETE;
     public bool Won(int seat) => seats[seat - 1].Me.PlayState == PlayState.WON;
+    public int Turn => game?.Turn ?? 0;
     public string Describe => $"{setup.Human.HeroCardId} vs {setup.Opponent.HeroCardId} (two players, rules engine)";
 
     private Seat Other(Seat s) => seats[2 - s.Id];

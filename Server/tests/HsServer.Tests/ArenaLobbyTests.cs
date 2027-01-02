@@ -75,6 +75,20 @@ public class ArenaLobbyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Dashboard_keeps_peaks_and_sums_what_ended()
+    {
+        var m = new HsServer.Admin.Dashboard.Minute(1000, 3, 1, 2, 12.5, 400, 1);
+        Assert.Equal(m, HsServer.Admin.Dashboard.Minute.Parse(m.Line));
+        Assert.Null(HsServer.Admin.Dashboard.Minute.Parse("1000,3,1")); // a line cut off by a crash
+        const long now = 10_000_000;
+        var day = Enumerable.Range(0, 2000).Select(i => m with { At = now - i * 60L, Online = i == 700 ? 9 : 1, Finished = 1 });
+        var (step, points) = HsServer.Admin.Dashboard.Shorten(day, now, 24);
+        Assert.Equal((480, 180), (step, points.Count));
+        Assert.Equal((9, 1440), (points.Max(p => p.Online), points.Sum(p => p.Finished)));
+        Assert.Equal(now, points[^1].At);
+    }
+
+    [Fact]
     public void Queue_pairs_the_nearest_rating_and_reaches_further_with_time()
     {
         var rating = new Dictionary<string, int> { ["low"] = 900, ["mid"] = 1080, ["high"] = 1500, ["me"] = 1100 };

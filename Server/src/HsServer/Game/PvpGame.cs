@@ -91,6 +91,28 @@ internal sealed class PvpGame(EngineSetup setup)
     public readonly Func<GameOutcome, Task>[] Finished = new Func<GameOutcome, Task>[2];
     /// <summary>Called once when the game ends: did seat 1 win, did seat 2 win (neither = a draw). Lobby/Ratings.cs.</summary>
     public Action<bool, bool> Result { get; set; }
+    /// <summary>Called once when the game ends, with what there is to show of it: who won (1, 2, 0 = a draw, null = no result).</summary>
+    public Action<int?, View> Ended { get; set; }
+
+    /// <summary>What the dashboard shows of a game. State: "playing", or why not.</summary>
+    internal sealed record View(string HeroOne, string HeroTwo, string StateOne, string StateTwo, int Turn, int? ToAct, double Seconds);
+
+    /// <summary>The game now, or null when it did not let anyone look for half a second (a long move, or it hangs).</summary>
+    public View Look()
+    {
+        if (!gate.Wait(500)) return null;
+        try { return Seen(); }
+        finally { gate.Release(); }
+    }
+
+    private View Seen()
+    {
+        string State(int i) => leftAt[i] is { } left ? $"away, {Math.Max(0, (ReconnectWindow - (Now() - left)).TotalSeconds):0} s left to come back"
+            : connections[i] == null || !ready[i] ? "still loading" : "playing";
+        return new(setup.Human.HeroCardId, setup.Opponent.HeroCardId, State(0), State(1), game.Turn, game.Clock?.Seat,
+            started == default ? 0 : (DateTime.UtcNow - started).TotalSeconds);
+    }
+
     /// <summary>The game is over: nobody can join it any more.</summary>
     public Action Release { get; set; }
 
@@ -308,6 +330,7 @@ internal sealed class PvpGame(EngineSetup setup)
     {
         reported = true;
         Journal?.Delete(); // first: a result is never counted twice
+        if (started != default) Ended?.Invoke(null, Seen());
         Release?.Invoke();
     }
 
@@ -318,6 +341,8 @@ internal sealed class PvpGame(EngineSetup setup)
         Log.Info(id, $"two-player game over: {(game.Won(1) ? "player 1 won" : game.Won(2) ? "player 2 won" : "a draw")}");
         try { Result?.Invoke(game.Won(1), game.Won(2)); }
         catch (Exception e) { Log.Error(id, "rating the game failed: " + e); }
+        try { Ended?.Invoke(game.Won(1) ? 1 : game.Won(2) ? 2 : 0, Seen()); }
+        catch (Exception e) { Log.Error(id, "showing the game's end failed: " + e); }
         for (int i = 0; i < 2; i++)
             if (Finished[i] != null)
             {

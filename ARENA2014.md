@@ -105,6 +105,10 @@ stay, on the same machine: copy one elsewhere now and then. **The server's key i
 every invite is worth nothing**, and whoever has it can pose as your server.
 The server's log: `journalctl -u arena2014`.
 
+**The dashboard**: `Server/linux/dashboard.cmd SSH-NAME` on your Windows PC opens it in the browser, over ssh: matches now, who searches, the last
+results, processor, memory, disk, connections, warnings, and seven days of numbers. It only shows; it changes nothing. On the machine it is on
+127.0.0.1:1126 (`--dashboard-port`), closed to the outside. The numbers stay in `telemetry.csv` in the state folder, without names.
+
 A page that tells people how to play, with the download: `Server/linux/site/publish.sh SSH-NAME SITE-NAME [OLD-NAME...]` (Caddy, HTTPS by itself, ports 80 and
 443). The download itself is the file of the GitHub release `vVERSION`: first `Launcher/package.sh`, then `gh release create`, then this.
 
@@ -117,7 +121,7 @@ A whole match against any running server, by its invite (two accounts named `tes
 The tag `1v1-v1` is the version before lobbies.
 
 Ports: 1125 is the only one to forward (TCP). On this PC only: 1119 lobby, 3724 game, 1122 shop, 1123 launcher draft,
-1124 web draft, 1121 admin. `--host <address>` opens 1125 to the network (on that address when it is one of this PC's own,
+1124 web draft, 1121 admin, and with `--dashboard-port` the dashboard. `--host <address>` opens 1125 to the network (on that address when it is one of this PC's own,
 on every address for a public one that the router passes on), `--door` on this PC only.
 The server started by the launcher ends with it, however the launcher ends, and when that launcher joins another game.
 One launcher runs per profile: a second start brings the first window forward. Its log (`Server/logs`) starts over at 25 MB and keeps one older file.

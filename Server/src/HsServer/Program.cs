@@ -318,6 +318,7 @@ internal static class Program
         var web = new Admin.DraftWeb(arenaServer, int.Parse(Option(args, "--web-port") ?? Admin.DraftWeb.DefaultPort.ToString())); // local addition (Mac players)
         var shop = new Shop.CommerceServer(data, data.Shop, int.Parse(Option(args, "--shop-port") ?? Shop.CommerceServer.DefaultPort.ToString()));
         Task door = Task.CompletedTask;
+        Net.SecureDoor secured = null;
         if (DoorAddress != null)
         {
             var secure = new Net.SecureDoor(Path.Combine(StateDir(root), "door.pfx"), int.Parse(Option(args, "--door-port") ?? Net.SecureDoor.DefaultPort.ToString()));
@@ -327,7 +328,7 @@ internal static class Program
             secure.Services["web"] = (stream, from, _) => web.ServeAsync(stream, from, cts.Token);
             secure.Services["shop"] = (stream, _, _) => shop.ServeAsync(stream, cts.Token);
             secure.Setup = (stream, request) => web.ServeSetupAsync(stream, request, secure, cts.Token);
-            arenaServer.Door = secure;
+            arenaServer.Door = secured = secure;
             Log.Info("door", $"invite: arena2014://{Option(args, "--host") ?? "127.0.0.1"}:{secure.Port}/{secure.Key}"); // (for a server without a launcher: Server/linux)
             door = secure.RunAsync(DoorAddress, cts.Token);
         }
@@ -338,6 +339,8 @@ internal static class Program
             arenaServer.RunAsync(cts.Token), // local addition
             web.RunAsync(cts.Token),
             new Admin.AdminServer(new Admin.AdminCommands(data), adminPort).RunAsync(cts.Token),
+            Option(args, "--dashboard-port") is string board // local addition
+                ? new Admin.Dashboard(int.Parse(board), StateDir(root), accounts, matchmaker, secured).RunAsync(cts.Token) : Task.CompletedTask,
             shop.RunAsync(cts.Token));
         return 0;
     }

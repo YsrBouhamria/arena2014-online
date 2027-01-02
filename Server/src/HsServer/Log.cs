@@ -47,8 +47,20 @@ internal static class Log
     public static void Error(string area, string message) => Write("ERR", area, message);
     public static void Debug(string area, string message) { if (Verbose) Write("DBG", area, message); }
 
+    // Local addition: the last warnings and errors, newest first, for the dashboard.
+    internal sealed record Problem(DateTime At, bool Error, string Area, string Text);
+    private static readonly Queue<Problem> problems = new();
+    internal static Problem[] Problems() { lock (Gate) return problems.Reverse().ToArray(); }
+
     private static void Write(string level, string area, string message)
     {
+        if (level is "WRN" or "ERR")
+            lock (Gate)
+            {
+                string first = message.Split('\n')[0].Trim();
+                problems.Enqueue(new(DateTime.UtcNow, level == "ERR", area, first.Length > 300 ? first[..300] + "..." : first));
+                if (problems.Count > 30) problems.Dequeue();
+            }
         string line = $"{DateTime.Now:HH:mm:ss.fff} {level} [{area}] {message}";
         lock (Gate)
         {

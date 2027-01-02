@@ -67,6 +67,8 @@ internal sealed class GameAllocations
         foreach (GameAllocation a in byHandle.Values.Where(a => a.Player == player && a.Pvp == null && a.Game == null)) Remove(a);
     }
 
+    public ICollection<GameAllocation> All => byHandle.Values;
+
     /// <summary>A game that ended (or was abandoned) can't be joined again.</summary>
     public void Remove(GameAllocation a) => byHandle.TryRemove(new KeyValuePair<int, GameAllocation>(a.GameHandle, a));
 

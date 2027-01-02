@@ -7,6 +7,9 @@
     <Nullable>annotations</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Admin/dashboard.html" LogicalName="dashboard.html" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\HsServer.Protocol\HsServer.Protocol.csproj" />
     <ProjectReference Include="..\HsServer.Rules\HsServer.Rules.csproj" />
   </ItemGroup>

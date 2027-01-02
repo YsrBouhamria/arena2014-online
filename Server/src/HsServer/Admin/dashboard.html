@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<title>Arena 2014 server</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --line:#303030; --series:#338ced; --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.quiet { color: var(--ink2); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--ink2); }
+.dot.good { background: var(--good); } .dot.warning { background: var(--warning); } .dot.critical { background: var(--critical); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 620px) { .tiles { grid-template-columns: 1fr 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.tile b { display: block; font-size: 26px; font-weight: 600; line-height: 1.25; }
+.tile small { color: var(--ink2); font-size: 12px; }
+.two { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 12px; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+@media (max-width: 820px) { .two, .charts { grid-template-columns: 1fr; } }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 400; color: var(--ink2); font-size: 12px; }
+th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+#games table, #recent table { min-width: 560px; }
+#problems td { overflow-wrap: anywhere; } td:first-child { white-space: nowrap; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 24px 0 10px; }
+.bar h2 { margin: 0 8px 0 0; }
+button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button[aria-pressed=true] { border-color: var(--series); box-shadow: inset 0 0 0 1px var(--series); }
+button:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.plot { position: relative; }
+svg { display: block; width: 100%; height: 170px; }
+svg text { fill: var(--ink2); font-size: 11px; }
+svg .end { fill: var(--ink); font-weight: 600; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; white-space: nowrap; box-shadow: 0 2px 8px #0008; }
+.tip b { display: block; }
+.tip span { color: var(--ink2); font-size: 12px; }
+body.stale main > :not(header) { opacity: .45; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Arena 2014 server</h1>
+    <span role="status"><i class="dot" id="dot"></i><span id="state">Connecting…</span></span>
+    <span class="quiet" id="about"></span>
+  </header>
+  <section class="tiles" id="tiles" aria-label="Right now"></section>
+  <div class="two">
+    <section class="card"><h2>Matches now</h2><div class="scroll" id="games"></div></section>
+    <section class="card"><h2>Searching for an opponent</h2><div class="scroll" id="searching"></div>
+      <h2 style="margin-top:18px">In Hearthstone</h2><div id="online"></div></section>
+  </div>
+  <div class="bar"><h2>Over time</h2><span id="ranges" role="group" aria-label="Time range"></span>
+    <button id="asTable" aria-pressed="false">Show as table</button><span class="quiet" id="note"></span></div>
+  <section class="charts" id="charts"></section>
+  <section class="card" id="table" hidden style="margin-bottom:12px;max-height:420px;overflow:auto"></section>
+  <div class="two">
+    <section class="card"><h2>Last matches</h2><div class="scroll" id="recent"></div></section>
+    <section class="card"><h2>Warnings and errors</h2><div class="scroll" id="problems"></div></section>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const svg = (tag, at, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
+const HEROES = { '01': 'Warrior', '02': 'Shaman', '03': 'Rogue', '04': 'Paladin', '05': 'Hunter', '06': 'Druid', '07': 'Warlock', '08': 'Mage', '09': 'Priest' };
+const hero = id => HEROES[(/^HERO_(\d\d)/.exec(id) || [])[1]] || id || '?';
+const time = s => s < 60 ? Math.floor(s) + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h';
+const ago = at => time(Math.max(0, (Date.now() - new Date(at)) / 1000)) + ' ago';
+const memory = mb => mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+const status = (level, text) => { const s = el('span'); s.append(el('i', null, 'dot ' + level), text); return s; };
+
+function table(into, heads, rows, none) {
+  into.replaceChildren();
+  if (!rows.length) { into.append(el('span', none, 'quiet')); return; }
+  const t = el('table'), head = el('tr');
+  heads.forEach(h => head.append(el('th', h)));
+  const top = el('thead'), body = el('tbody');
+  top.append(head);
+  for (const r of rows) { const tr = el('tr'); r.forEach(c => { const td = el('td', c instanceof Node ? null : c); if (c instanceof Node) td.append(c); tr.append(td); }); body.append(tr); }
+  t.append(top, body);
+  into.append(t);
+}
+
+function seat(name, heroId, state) {
+  const d = el('div', `${name || '?'} (${hero(heroId)})`);
+  if (state !== 'playing') { d.append(el('br')); d.append(status('warning', state)); }
+  return d;
+}
+
+function show(d) {
+  $('about').textContent = `Version ${d.version}, running for ${time(d.upSeconds)}, ${d.accounts} ${d.accounts === 1 ? 'account' : 'accounts'}`;
+  const tiles = [
+    ['In Hearthstone', d.online.length, 'players connected'],
+    ['Searching', d.searching.length, 'waiting for an opponent'],
+    ['Matches now', d.games.length, 'running'],
+    ['Matches, 24 hours', d.finishedToday, 'ended'],
+    ['Processor', Math.round(d.cpu) + '%', 'of the whole machine', d.cpu >= 90 ? 'critical' : d.cpu >= 70 ? 'warning' : ''],
+    ['Memory', memory(d.memory), d.machineFree == null ? 'used by the server' : memory(d.machineFree) + ' free of ' + memory(d.machineMemory), d.machineFree != null && d.machineFree < d.machineMemory * .05 ? 'critical' : d.machineFree != null && d.machineFree < d.machineMemory * .15 ? 'warning' : ''],
+    ['Disk free', d.diskFree + ' GB', 'of ' + d.diskTotal + ' GB', d.diskFree < 2 ? 'critical' : d.diskFree < 10 ? 'warning' : ''],
+    ['Connections', d.connections, `limit ${d.connectionLimit.toLocaleString('en')}, ${d.turnedAway} turned away`, d.connections >= d.connectionLimit * .9 ? 'critical' : d.connections >= d.connectionLimit * .7 ? 'warning' : ''],
+  ];
+  $('tiles').replaceChildren(...tiles.map(([label, value, sub, level]) => {
+    const t = el('div', null, 'card tile');
+    t.append(el('small', label), el('b', value), level ? status(level, level === 'critical' ? 'Critical: ' + sub : 'High: ' + sub) : el('small', sub));
+    return t;
+  }));
+  table($('games'), ['Players', '', 'Turn', 'Running for', 'Kind'], d.games.map(g => [seat(g.one, g.heroOne, g.stateOne), seat(g.two, g.heroTwo, g.stateTwo),
+    g.turn ? g.turn + (g.toAct ? `, ${g.toAct === 1 ? g.one : g.two} to act` : '') : 'Not started', time(g.seconds), g.kind]), 'No match is running.');
+  table($('searching'), ['Player', 'Record', 'Rating', 'For'], d.searching.map(s => [s.name + (s.lobby ? ' (lobby)' : ''), s.wins + '-' + s.losses, s.rating, time(s.seconds)]), 'Nobody is searching.');
+  $('online').textContent = d.online.length ? d.online.join(', ') : 'Nobody.';
+  $('online').className = d.online.length ? '' : 'quiet';
+  table($('recent'), ['Ended', 'Winner', 'Loser', 'Turns', 'Length', 'Kind'], d.recent.map(g => {
+    const one = `${g.one} (${hero(g.heroOne)})`, two = `${g.two} (${hero(g.heroTwo)})`;
+    const [w, l] = g.winner === 1 ? [one, two] : g.winner === 2 ? [two, one] : [(g.winner === 0 ? 'Draw: ' : 'No result: ') + one, two];
+    return [ago(g.at), w, l, g.turn, time(g.minutes * 60), g.rated ? 'Rated' : 'Friendly'];
+  }), 'None since the server started.');
+  table($('problems'), ['When', 'What'], d.problems.map(p => [ago(p.at), status(p.error ? 'critical' : 'warning', `${p.error ? 'Error' : 'Warning'}, ${p.area}: ${p.text}`)]), 'None since the server started.');
+}
+
+const RANGES = [[1, '1 hour'], [24, '24 hours'], [168, '7 days']];
+const CHARTS = [
+  ['Players in Hearthstone', 'online', v => String(v)],
+  ['Matches ended', 'finished', v => String(v), true],
+  ['Processor, % of the machine', 'cpu', v => (Math.round(v * 10) / 10) + '%'],
+  ['Memory used by the server', 'memory', memory],
+];
+let hours = 24, past = null;
+const clock = t => { const d = new Date(t * 1000); return hours > 24 ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
+const exact = t => new Date(t * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+function niceTop(max, whole) {
+  if (max <= 0) return whole ? 4 : 1;
+  const p = Math.pow(10, Math.floor(Math.log10(max)));
+  const top = [1, 2, 4, 5, 10].map(m => m * p).find(t => t >= max);
+  return whole ? Math.max(4, top) : top;
+}
+
+function chart([title, key, format, bars]) {
+  const card = el('section', null, 'card'), plot = el('div', null, 'plot');
+  card.append(el('h2', title), plot);
+  $('charts').append(card);
+  const W = plot.clientWidth || 500, H = 170, L = 52, R = 46, T = 10, B = 22, pts = past.points, { from, to, step } = past;
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title + '. The values are in the table view.' });
+  plot.append(s);
+  const top = key === 'memory' ? Math.max(256, ...[256, 512, 1024, 2048, 4096, 8192, 16384, 32768].filter((v, i, a) => i === 0 || a[i - 1] < Math.max(0, ...pts.map(p => p[key])))) : niceTop(Math.max(0, ...pts.map(p => p[key])), key !== 'cpu');
+  const x = t => L + (t - from) / (to - from) * (W - L - R), y = v => T + (1 - v / top) * (H - T - B);
+  for (const f of [0, .5, 1]) {
+    s.append(svg('line', { x1: L, x2: W - R, y1: y(top * f), y2: y(top * f), stroke: 'var(--line)' }), svg('text', { x: L - 8, y: y(top * f) + 4, 'text-anchor': 'end' }, format(top * f)));
+  }
+  for (let i = 0; i <= 3; i++) { const t = from + (to - from) * i / 3; s.append(svg('text', { x: x(t), y: H - 5, 'text-anchor': i === 0 ? 'start' : i === 3 ? 'end' : 'middle' }, clock(t))); }
+  if (!pts.length) { s.append(svg('text', { x: (L + W - R) / 2, y: H / 2, 'text-anchor': 'middle' }, 'Nothing measured yet: one value a minute')); return; }
+  if (bars) {
+    const w = Math.max(1, Math.min(24, (W - L - R) * step / (to - from) - 2));
+    for (const p of pts) if (p[key] > 0) { const h = y(0) - y(p[key]), r = Math.min(4, w / 2, h), X = x(p.at - step / 2) - w / 2, Y = y(p[key]);
+      s.append(svg('path', { d: `M${X},${y(0)}V${Y + r}Q${X},${Y} ${X + r},${Y}H${X + w - r}Q${X + w},${Y} ${X + w},${Y + r}V${y(0)}Z`, fill: 'var(--series)' })); }
+  } else {
+    // (a stretch without numbers, the server was off, stays a gap)
+    const runs = [];
+    pts.forEach((p, i) => { if (!i || p.at - pts[i - 1].at > step * 2.5) runs.push([]); runs.at(-1).push(p); });
+    for (const r of runs) {
+      const line = r.map(p => `${x(p.at).toFixed(1)},${y(p[key]).toFixed(1)}`).join('L');
+      s.append(svg('path', { d: `M${x(r[0].at)},${y(0)}L${line}L${x(r.at(-1).at)},${y(0)}Z`, fill: 'var(--series)', opacity: .1 }),
+        svg('path', { d: 'M' + line, fill: 'none', stroke: 'var(--series)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    }
+    const last = pts.at(-1);
+    s.append(svg('circle', { cx: x(last.at), cy: y(last[key]), r: 4, fill: 'var(--series)', stroke: 'var(--surface)', 'stroke-width': 2 }));
+    if (x(last.at) > W - R - 30) s.append(svg('text', { x: x(last.at) + 7, y: y(last[key]) + 4, class: 'end' }, format(last[key]).replace(' ', '\u00a0')));
+  }
+  const hair = svg('line', { y1: T, y2: H - B, stroke: 'var(--ink2)', visibility: 'hidden' }), tip = el('div', null, 'tip');
+  tip.hidden = true;
+  s.append(hair); plot.append(tip);
+  const middle = p => bars ? p.at - step / 2 : p.at;
+  s.addEventListener('pointermove', e => {
+    const box = s.getBoundingClientRect(), t = from + ((e.clientX - box.left) * W / box.width - L) / (W - L - R) * (to - from);
+    const p = pts.reduce((a, b) => Math.abs(middle(b) - t) < Math.abs(middle(a) - t) ? b : a), px = x(middle(p));
+    hair.setAttribute('x1', px); hair.setAttribute('x2', px); hair.setAttribute('visibility', 'visible');
+    tip.replaceChildren(el('b', format(p[key])), el('span', step > 60 ? `${exact(p.at - step)} to ${exact(p.at).slice(-5)}` : exact(p.at)));
+    tip.hidden = false;
+    tip.style.left = Math.min(Math.max(0, px * box.width / W + 10), box.width - tip.offsetWidth) + 'px';
+  });
+  s.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); });
+}
+
+function draw() {
+  if (!past) return;
+  const asTable = $('asTable').getAttribute('aria-pressed') === 'true';
+  $('charts').hidden = asTable; $('table').hidden = !asTable;
+  $('note').textContent = past.step > 60 ? `The highest value in every ${Math.round(past.step / 60)} minutes (matches ended: the total)` : 'One value a minute';
+  if (asTable) table($('table'), ['Until', 'In Hearthstone', 'Searching', 'Matches now', 'Matches ended', 'Processor', 'Memory'],
+    [...past.points].reverse().map(p => [exact(p.at), p.online, p.searching, p.games, p.finished, p.cpu.toFixed(1) + '%', memory(p.memory)]), 'Nothing measured yet: one value a minute.');
+  else { $('charts').replaceChildren(); CHARTS.forEach(chart); }
+}
+
+const get = async path => { const r = await fetch(path, { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+async function history() { try { past = await get('/history?hours=' + hours); draw(); } catch { } }
+let wasUp = false;
+async function now() {
+  try {
+    show(await get('/data'));
+    $('dot').className = 'dot good'; $('state').textContent = 'Running'; document.body.classList.remove('stale');
+    if (!wasUp) history();
+    wasUp = true;
+  } catch {
+    wasUp = false;
+    $('dot').className = 'dot critical'; $('state').textContent = 'No answer: the server is down or restarting, or the connection to it is closed'; document.body.classList.add('stale');
+  }
+  setTimeout(now, 3000);
+}
+$('ranges').append(...RANGES.map(([h, text]) => {
+  const b = el('button', text);
+  b.setAttribute('aria-pressed', h === hours); b.style.marginRight = '6px';
+  b.onclick = () => { hours = h; for (const o of $('ranges').children) o.setAttribute('aria-pressed', o === b); history(); };
+  return b;
+}));
+$('asTable').onclick = () => { $('asTable').setAttribute('aria-pressed', $('asTable').getAttribute('aria-pressed') !== 'true'); draw(); };
+addEventListener('resize', () => { clearTimeout(draw.soon); draw.soon = setTimeout(draw, 150); });
+now();
+setInterval(history, 60000);
+</script>
+</body>
+</html>

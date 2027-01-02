@@ -2,3 +2,4 @@
 *.sh text eol=lf
 # the README's pictures show Blizzard's cards: not in the source that the program carries (package.sh, git archive)
 /docs export-ignore
+*.cmd text eol=crlf

@@ -267,6 +267,8 @@ Version 2.0.14 (2026-12-29): a PC on another network could not look up the serve
 number when the name fails in any way; the key is checked all the same. The website's download is the file of the GitHub release.
 
 Version 2.0.15 (2027-01-01): no computer opponent in the open queue any more. Who is alone goes on searching, without a limit.
+And a dashboard for whoever runs the server (`Admin/Dashboard.cs`): read only, on 127.0.0.1, off without `--dashboard-port`, not a service of the encrypted
+port, and it answers only to the host names 127.0.0.1 and localhost (a web site cannot point its own name there).
 
 ## 5. Only a person can test
 
