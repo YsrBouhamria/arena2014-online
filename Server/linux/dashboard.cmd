@@ -2,6 +2,8 @@
 rem Opens the dashboard of an Arena 2014 server in the browser, over ssh. usage: dashboard.cmd SSH-NAME
 if "%~1"=="" (echo usage: dashboard.cmd SSH-NAME & pause & exit /b 1)
 title Arena 2014 dashboard
+rem (open already: only the page again)
+curl -s -o nul --max-time 4 http://127.0.0.1:11260/ && (start http://127.0.0.1:11260/ & exit /b)
 echo The dashboard opens in your browser. Close this window when you are done with it.
 start "" /b cmd /c "ping -n 4 127.0.0.1 >nul & start http://127.0.0.1:11260/"
 :again
