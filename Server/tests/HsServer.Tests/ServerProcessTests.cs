@@ -308,6 +308,8 @@ public class ServerProcessTests(ITestOutputHelper output)
         Assert.Contains(" and ", await at.AskAsync(two, "lobby join " + code, tunnel.Address));
         using LobbyClient a = await LobbyClient.LogOnAsync(at.LobbyPort, one, ct, tunnel.Address), b = await LobbyClient.LogOnAsync(at.LobbyPort, two, ct, tunnel.Address);
         await a.QueueAsync(ct);
+        await a.CancelAsync(ct);
+        await a.QueueAsync(ct);
         await b.QueueAsync(ct);
         Ticket first = await a.MatchedAsync(ct), second = await b.MatchedAsync(ct);
         Assert.Equal((tunnel.Address, 3724), (first.Host, first.Port)); // where the launcher's end of the tunnel listens
